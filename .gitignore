@@ -1,0 +1,26 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+
+# Node / web
+node_modules/
+dist/
+
+# SPA build output copied into the server
+src/RvMonitor.Server/wwwroot/
+
+# Local data and secrets
+*.db
+*.db-shm
+*.db-wal
+appsettings.*.local.json
+.env
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
