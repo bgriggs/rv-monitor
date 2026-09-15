@@ -4,20 +4,21 @@ Status: draft, 2026-09-13.
 
 ## 1. Goal
 
-A dashboard website hosted on the RV's LAN. It brings the Victron power system and the three custom controllers together on one screen, with controls where it's safe to offer them. It's viewed in a browser on a PC-sized screen.
+A dashboard website hosted on the RV's LAN. It brings the Victron power system and the four custom controllers together on one screen, with controls where it's safe to offer them. It's viewed in a browser on a PC-sized screen.
 
 **v1 scope**
 - **Victron:** battery SOC, DC system, both PV chargers, AC loads, shore input, every temperature sensor, and manual generator start/stop.
 - **Water line circulation:** status and stage settings.
 - **Tank heaters:** status, on/off thresholds, and relay history.
 - **Diesel heater fuel pump:** aux tank level, pump state, and ON/OFF/AUTO controls.
+- **Diesel heater:** what the diesel-heater service is doing (Minimum Temperature, Warm-up, Hold, Manual Override, Fault Lockout), the heater's state, the Warm-up Plan, fuel used, and its settings and commands. The dashboard never commands the heater itself.
 - **Everything:** per-source connection health (online / stale / offline).
 
 **Later phases:** history charts, alerts, and the controller firmware and service improvements listed in §9.
 
 Reference docs:
 - [victron-data-map.md](victron-data-map.md): every Cerbo topic used, with enums and live samples
-- [controllers-data-map.md](controllers-data-map.md): the three controllers' interfaces, payloads and quirks
+- [controllers-data-map.md](controllers-data-map.md): the four controllers' interfaces, payloads and quirks
 - [claude-design-prompt.md](claude-design-prompt.md): prompt to start the UI in Claude Design
 - [reference/cerbo-topics-2026-09-13.json](reference/cerbo-topics-2026-09-13.json): full Cerbo topic snapshot, usable as mock data
 
@@ -29,6 +30,7 @@ Reference docs:
 | circulate `192.168.10.50` | MQTT 1883 → `rv/circulate/#` | Retained status, config and availability. Config can be edited over MQTT. No manual command. |
 | tank-controller `192.168.10.241` | MQTT 1883 → `rv/tank-controller/#` (+ HTTP `/api/status` for events) | Same pattern as circulate. Threshold edits briefly cycle the heaters off. |
 | heater-controller `192.168.10.240` | MQTT **3.1.1** 1883 → `heater-controller/#` | The device is its own broker. Status every 1 s. Commands `ON/OFF/AUTO` get no acknowledgment. |
+| diesel-heater service (Pi not bought yet; dev PC for now) | MQTT 1883 → `rv/diesel-heater/#` | Retained status, config and availability; `config/set` and `command` answered on `…/result` with the request's `requestId`. It alone commands the heater's Tuya WiFi controller. |
 
 Key constraints:
 1. **A backend is required.** Three of the four brokers have no WebSocket listener, the HTTP endpoints send no CORS headers, and writes need safety logic (fuel pump run limit, command confirmation) that must not live in a browser tab.
@@ -45,6 +47,7 @@ flowchart LR
     circ["circulate Pi<br/>.50 · Mosquitto 1883"]
     tank["tank-controller Pi<br/>.241 · Mosquitto 1883 · HTTP 80"]
     pump["heater-controller ESP32<br/>.240 · PicoMQTT 1883"]
+    diesel["diesel-heater Pi<br/>Mosquitto 1883"]
     subgraph host["rv-monitor host (Linux)"]
       api["ASP.NET Core backend<br/>source adapters · state store<br/>command service · history"]
       spa["React UI (static files)"]
@@ -55,6 +58,7 @@ flowchart LR
   circ <-->|"rv/circulate/#"| api
   tank <-->|"rv/tank-controller/#"| api
   pump <-->|"heater-controller/#"| api
+  diesel <-->|"rv/diesel-heater/#"| api
   api -->|"SignalR state stream"| browser
   browser -->|"REST commands"| api
   api -.->|serves| spa
@@ -70,6 +74,7 @@ flowchart LR
     - Discovers device instances dynamically.
   - `CirculateSource` and `TankHeatSource`: MQTT on `rv/.../#`. `TankHeatSource` also polls `/api/status` every 60 s for `recentEvents`.
   - `FuelPumpSource`: MQTT 3.1.1 with client ID ≤ 64 chars. Derives `stateSince` and manual run time from transitions.
+  - `DieselHeaterSource`: MQTT on `rv/diesel-heater/#`. Maps the retained status and config into `RvState.dieselHeater`, and correlates `config/set` and `command` results by `requestId`.
 - **State store:** a single normalized `RvState` (§4). It coalesces changes and pushes to clients at most 2 Hz over SignalR. New clients get a full snapshot, then deltas.
 - **Command service:** REST endpoints (§5).
   - Every command gets an ID and a pending state, and is confirmed by the resulting state change (or times out).
@@ -111,7 +116,8 @@ The UI consumes a single `RvState`. The names below are a starting point; they'l
     "victron":   { "status": "online", "lastMessageAt": "..." },   // online | stale | offline
     "circulate": { "status": "online", "lastMessageAt": "..." },
     "tankHeat":  { "status": "online", "lastMessageAt": "..." },
-    "fuelPump":  { "status": "online", "lastMessageAt": "..." }
+    "fuelPump":  { "status": "online", "lastMessageAt": "..." },
+    "dieselHeater": { "status": "online", "lastMessageAt": "..." }
   },
   "battery": { "soc": 99.7, "voltage": 13.45, "current": 0.4, "power": 5, "consumedAh": -1.6,
                "capacityAh": 600, "timeToGoSecs": null, "state": "idle", "starterVoltage": null,
@@ -141,6 +147,14 @@ The UI consumes a single `RvState`. The names below are a starting point; they'l
                 "onHours30d": 0, "onPercent30d": 0, "onBelowF": 34, "offAboveF": 34.5, "recentEvents": [] },
   "fuelPump": { "levelPct": 91.5, "pumpOn": false, "state": "idle", "manual": false, "failsafe": false,
                 "stateSince": "...", "manualRunSecs": null, "manualRunLimitSecs": 150 },
+  "dieselHeater": { "enabled": true, "away": false, "activity": "warmUp", "activitySince": "...", "rationing": false,
+                    "cabinF": 61.8, "cabinSource": "ruuvi",
+                    "heater": { "reachable": true, "on": true, "runState": "heating", "heatLevel": 4, "faultCode": 99 },
+                    "warmUpPlan": { "wakeAt": "...", "targetF": 67, "startAt": "...", "reachBy": "...", "estimatedFuelGal": 0.12 },
+                    "hold": null, "manualOverride": null, "faults": { "retriesUsed": 0, "nextRetryAt": null },
+                    "fuelConsumedGal": 3.42, "fuelConsumedSince": "...", "auxTankGal": 0.91, "lastError": null,
+                    "settings": { "minimumTemperatureF": 45, "hysteresisF": 5, "faultRetries": 3,
+                                  "wakeTarget": { "time": "07:30", "temperatureF": 67 }, "holdLimitMins": 240, "warmUpMarginMins": 20 } },
   "commands": [{ "id": "c-123", "kind": "generator.start", "status": "pending", "requestedAt": "..." }]
 }
 ```
@@ -163,6 +177,8 @@ Derived rules:
 | Fuel pump AUTO | `POST /api/fuel-pump/auto` | publish `AUTO` | `manual == false` within 3 s | The UI notes this retries a fill immediately if below 30 %. |
 | Circulate settings | `PATCH /api/circulate/config` | publish to `rv/circulate/config/set` (not retained) | matching `config/set/result` with `success` within 5 s | Same ranges validated client-side. Serialize edits, because results have no correlation ID. |
 | Tank heat thresholds | `PATCH /api/tank-heat/config` | publish to `rv/tank-controller/config/set` | `config/set/result` within 5 s | Warn that saving briefly turns the heaters off. Enforce off ≥ on. |
+| Diesel heater settings | `PATCH /api/diesel-heater/config` | publish to `rv/diesel-heater/config/set` (not retained) with a `requestId` | `config/set/result` with that `requestId` and `success` within 5 s | Same ranges validated client-side. Turning `enabled` off gets a confirmation step: nothing then protects the Minimum Temperature. |
+| Diesel heater commands | `POST /api/diesel-heater/commands/{releaseOverride \| clearFaultLockout \| endHold \| setAway \| recordFuelMeasurement \| resetFuelConsumed}` | publish to `rv/diesel-heater/command` (not retained) with a `requestId` | `command/result` with that `requestId` and `success` within 35 s (the service may be mid heater command) | Confirmation step on `clearFaultLockout` (suggest checking the heater first) and `resetFuelConsumed`. `recordFuelMeasurement` asks for the depth in cm from the Aux Tank's inside bottom. |
 
 General rules:
 - Every command is pending → confirmed / failed / timed out, and the result is pushed to all clients.
@@ -179,6 +195,7 @@ General rules:
 | circulate | `now - status.asOf > 150 s` | `availability == offline` or connection down |
 | tank-controller | `now - status.asOf > 150 s` | `availability == offline` or connection down |
 | fuel pump | no status for 15 s | connection down, or no status for 60 s |
+| diesel heater | `now - status.asOf > 150 s` | `availability == offline` or connection down |
 | Each Ruuvi sensor | `Connected == 0`, or no update for 10 min | — |
 
 ## 7. Project layout
@@ -192,6 +209,7 @@ rv-monitor/
       Sources/Circulate/
       Sources/TankHeat/
       Sources/FuelPump/
+      Sources/DieselHeater/
       State/                    RvState, StateStore, change coalescing
       Commands/                 CommandService, confirmations, audit log
       History/                  (phase 7) SQLite sampler + queries
@@ -209,9 +227,9 @@ A **mock mode** (`--mock`) replays `docs/reference/cerbo-topics-2026-09-13.json`
 | 0 | Fix-ups and host | Cerbo and controller fix-ups from §9 triaged. DHCP reservations. Heater firmware commits pushed. Linux host chosen. | Host available on the LAN |
 | 1 | UI design | Claude Design session from [claude-design-prompt.md](claude-design-prompt.md) | Overview + detail screens + control flows approved |
 | 2 | Backend skeleton + Victron (read-only) | Solution scaffold, `VictronSource`, `StateStore`, SignalR hub, JSON debug page, mock mode, tests over captured payloads | Live Victron values stream to a browser on the LAN |
-| 3 | Controllers (read-only) | `CirculateSource`, `TankHeatSource`, `FuelPumpSource`, health/staleness, sensor-name cross-reference | All four sources show live and correctly go stale/offline when unplugged |
+| 3 | Controllers (read-only) | `CirculateSource`, `TankHeatSource`, `FuelPumpSource`, `DieselHeaterSource`, health/staleness, sensor-name cross-reference | All five sources show live and correctly go stale/offline when unplugged |
 | 4 | UI build | React app implementing the approved design against `RvState` (mock and live) | Desktop layout (plus phone overview) working on live data |
-| 5 | Controls | Command service, generator/fuel-pump/config endpoints, confirmations, audit log, fuel-pump run limit | Each control exercised on the real hardware; fail-safe guard tested |
+| 5 | Controls | Command service, generator/fuel-pump/diesel-heater/config endpoints, confirmations, audit log, fuel-pump run limit | Each control exercised on the real hardware; fail-safe guard tested |
 | 6 | Deploy | Linux host setup, `deploy.ps1`, systemd unit | Survives reboot of host and of each device |
 | 7 | History and alerts | SQLite sampler, 24 h/7 d charts, alert rules (low SOC, freezing temps while protection inactive, fail-safe tripped, source offline, inverter alarms, sensor low battery) | Charts and alerts visible in the UI |
 

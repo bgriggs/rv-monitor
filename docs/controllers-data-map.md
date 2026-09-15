@@ -10,6 +10,7 @@ Compiled 2026-09-13 from the source repos plus a live, read-only probe of each d
 | Water line circulation | `C:\code\rv-circulate-water` | `circulate` → `192.168.10.50` | Raspberry Pi, .NET 8, solenoid relay on GPIO26 | Local Mosquitto 1883 (MQTT 5 client) | none |
 | Tank heaters | `C:\code\tank-controller` | `tank-controller` → `192.168.10.241` | Raspberry Pi 4, .NET 10, relay on GPIO26 | Local Mosquitto 1883, HTTP 80 | none |
 | Diesel heater fuel pump | `C:\code\heater-pump-controller` | `heater-controller` → `192.168.10.240` (DHCP) | ESP32, Arduino | Built-in PicoMQTT **broker** 1883 (3.1.1 only), HTTP 80, mDNS | none |
+| Diesel heater manager | `C:\code\hln-diesel-controller` | `diesel-heater` Pi (not bought yet); the Windows dev PC `192.168.10.19` meanwhile | .NET 10 service; drives the HLN heater's Tuya WiFi controller `192.168.10.35` over the LAN | Local Mosquitto 1883 (MQTT 5 client) | none |
 
 None of the brokers has a WebSocket listener except the Cerbo's, and no HTTP endpoint sends CORS headers. **A browser cannot talk to these devices directly, so a backend is required.**
 
@@ -131,3 +132,85 @@ Keeps the diesel heater's auxiliary tank full by pumping from the main tank. The
 - Offline detection is by silence only. Treat it as **stale** if there's no status for 15 s (the device can stall about 10 s).
 - The broker forwards any client's publishes, so anything on the LAN could spoof `heater-controller/status`.
 - Firmware: live device includes the MQTT broker and `failsafe` field, which exist only in the 2 **unpushed** local commits (`2129103`, `4eb5bb9`). Push them so GitHub matches what's flashed.
+- The diesel heater manager (§4) also reads this status, for Rationing and fuel learning. A manual fill from the dashboard shows there as `pumping`, and a fail-safe latch starts Rationing.
+
+---
+
+## 4. Diesel heater manager (`rv/diesel-heater`)
+
+Runs the HLN Aerolyn 4000 diesel heater overnight. It keeps the Cabin above a Minimum Temperature, has it at a daily Wake Target temperature by a chosen time, and learns a Heat Model to use the least fuel. The contract below is from `hln-diesel-controller` [docs/PLAN.md §4](../../hln-diesel-controller/docs/PLAN.md), and the terms (Cabin, Wake Target, Hold, Manual Override, Fault Lockout, Rationing, Sender Level, Fuel Depth…) are defined in its CONTEXT.md.
+
+**The dashboard never talks to the heater's Tuya controller.** The service commands the heater itself and treats any change it didn't make as a Manual Override, so a second controller would fight it. Every heater control goes through the topics below.
+
+**Broker:** the service's own Mosquitto on port 1883, anonymous. The service's client ID is `diesel-heater-<machine>`, so the dashboard must use a different one. ⚠ While it runs on the Windows dev PC, that Mosquitto listens on localhost only; give it a LAN listener before the dashboard can connect.
+
+| Topic | Dir | Retained | QoS | Payload |
+|---|---|---|---|---|
+| `rv/diesel-heater/availability` | device → | yes (LWT) | 1 | `online` / `offline` |
+| `rv/diesel-heater/status` | device → | yes | 1 | status JSON (camelCase), on change (at most 1/s) and at least every 60 s |
+| `rv/diesel-heater/config` | device → | yes | 1 | settings JSON (camelCase) |
+| `rv/diesel-heater/config/set` | → device | **must not** be retained | 1 | partial settings JSON plus optional `requestId`; all-or-nothing |
+| `rv/diesel-heater/config/set/result` | device → | no | 0 | `{"requestId","success","errors":[],"config":{…}}` |
+| `rv/diesel-heater/command` | → device | **must not** be retained | 1 | `{"requestId","command":"…", …arguments}` |
+| `rv/diesel-heater/command/result` | device → | no | 0 | `{"requestId","success","error"}` |
+| `rv/diesel-heater/events` | device → | no | 1 | `{"at","type", …}` |
+
+A retained `config/set` or `command` left on the broker is refused and cleared when the service reconnects. Temperatures are °F, fuel is US gallons, depth is cm, and times are ISO-8601 UTC; times of day in settings are Mountain Time `HH:mm`, wherever the RV is.
+
+**Status (shape):**
+```jsonc
+{
+  "asOf": "2026-09-15T12:02:00Z",
+  "enabled": true,
+  "away": false,
+  "activity": "warmUp",            // minimum | warmUp | hold | manualOverride | faultLockout | disabled
+  "activitySince": "2026-09-15T11:41:00Z",
+  "rationing": false,
+  "cabin": { "temperatureF": 61.8, "source": "ruuvi" },   // ruuvi | panel | unavailable
+  "outsideTemperatureF": 24.1, "intakeTemperatureF": 58.0, "panelTemperatureF": 60.8,
+  "heater": { "reachable": true, "on": true, "runState": "heating", "heatLevel": 4, "mode": "manual",
+              "faultCode": 99, "lastFaultCode": 32, "supplyVoltage": 13.4 },
+  "warmUpPlan": { "wakeAt": "…", "targetF": 67, "reachBy": "…", "startAt": "…", "heatLevelCap": 4,
+                  "levels": [{ "from": "…", "heatLevel": 4 }], "estimatedFuelGal": 0.12,
+                  "extraLearningMargin": true, "reachable": true },
+  "hold": null,                    // { "startedAt", "endsAt" } during a Hold
+  "manualOverride": null,          // { "startedAt", "endsAt" }
+  "faults": { "retriesUsed": 0, "nextRetryAt": null },
+  "fuel": { "senderLevelPct": 88.2, "transferPumpState": "idle", "transferPumpKnown": true,
+            "fuelDepthCm": 15.1, "auxTankGal": 0.91, "fuelConsumedGal": 3.42,
+            "fuelConsumedSince": "…", "calibrationPoints": 2, "fuelUseFactor": 1.0 },
+  "batterySoc": 99.7,
+  "heatModel": { "warmUpsLearned": 3, "fittedAt": "…", "minutesLearned": 4210, "lossPerMinute": 0.0041,
+                 "gainPerMinuteF": [0.1, 0.18, 0.27, 0.35], "startDelayMins": 3.0 },
+  "clockSynchronized": true,       // false while Warm-ups and Holds wait for the Pi's clock to be set
+  "lastError": null, "lastErrorAt": null
+}
+```
+
+`warmUpPlan` is null while Away, while Rationing, while the Cabin is being held at the target, or before the clock is synchronized. `heatLevelCap` is the highest Heat Level the Warm-up uses; `reachable` false means even starting as early as allowed (8 h ahead) can't make it.
+
+**Settings (`config`, defaults):** `enabled` true, `minimumTemperatureF` 45 (35–70), `hysteresisF` 5 (1–10), `faultRetries` 3 (0–3), `wakeTarget` `{"time":"07:30","temperatureF":67}` (temperature from minimum + hysteresis to 80), `holdLimitMins` 240 (15–720), `warmUpMarginMins` 20 (0–120).
+
+**Commands:**
+
+| Command | Arguments | Effect |
+|---|---|---|
+| `releaseOverride` | — | Ends a Manual Override; the service takes the heater over as it finds it |
+| `clearFaultLockout` | — | Ends a Fault Lockout with a fresh set of Fault Retries |
+| `endHold` | — | Ends the current Hold |
+| `setAway` | `{"away": bool}` | Away protects only the Minimum Temperature; turning it on ends any Warm-up or Hold |
+| `recordFuelMeasurement` | `{"fuelDepthCm": number}` | Adds a Fuel Calibration point: Fuel Depth measured from the Aux Tank's inside bottom, paired with the last minute's mean Sender Level. Refused while the Transfer Pump is filling or unknown. |
+| `resetFuelConsumed` | — | Starts a new Fuel Consumed count |
+
+A command that doesn't apply (no override to release, no Hold to end) fails with an `error` rather than doing nothing silently.
+
+**Events:** `heaterCommanded` (on, heatLevel), `manualOverrideStarted` (change: switchedOn / switchedOff / heatLevel / mode), `manualOverrideEnded` (reason: user / midnight), `heaterFault` (runState, faultCode, lastFaultCode), `faultRetry` (retry), `faultLockout`, `faultLockoutCleared`, `rationingStarted` (transferPumpState), `rationingEnded` (reason), `warmUpStarted` (plan), `warmUpReached` (reachedAt, wakeAt, onTime; also sent late, during the Hold), `warmUpEnded` (reason: away / rationing / wakeTargetChanged / clockUnsynchronized), `holdStarted` (endsAt), `holdEnded` (reason: user / limit / away / rationing / clockUnsynchronized), `awayChanged` (away), `heaterUnreachable`, `heaterReachable`, `cabinSourceChanged` (source), `fuelMeasurementRecorded`, `fuelConsumedReset`, `settingsChanged` (changed), `enabledChanged` (enabled).
+
+**Dashboard notes**
+- **Stale** if `now - status.asOf > 150 s`. **Offline** if `availability == offline`. When the service is down nothing controls the heater: the user takes over in the Smart Life app (by design, no fallback).
+- A **Manual Override** (someone used the heater's own controls or the app) pauses all control, including the Minimum Temperature, until midnight Mountain Time or `releaseOverride`. Show it prominently, with its end time.
+- A **Fault Lockout** means the heater failed its Fault Retries; nothing starts it until `clearFaultLockout`. Suggest checking the heater before clearing.
+- `heater.reachable == false` means the service can't reach the WiFi controller; the rest of the heater fields are its last reading.
+- `lastError` is cleared by the next command the heater takes, so a non-null value is current.
+- `fuelDepthCm` and `auxTankGal` are null until the Fuel Calibration covers the current Sender Level (at least two points around it).
+- Heater Fault detection is still based on an assumption about what the heater reports on a failed start; treat `heaterFault` as "the heater stopped itself" until that is verified.
