@@ -33,8 +33,8 @@ Reference docs:
 | diesel-heater service on `rv-server` `192.168.10.190` | MQTT 1883 → `rv/diesel-heater/#` | Retained status, config and availability; `config/set` and `command` answered on `…/result` with the request's `requestId`. It alone commands the heater's Tuya WiFi controller. |
 
 Key constraints:
-1. **A backend is required.** Three of the four brokers have no WebSocket listener, the HTTP endpoints send no CORS headers, and writes need safety logic (fuel pump run limit, command confirmation) that must not live in a browser tab.
-2. **There are four separate brokers.** The backend connects to each directly. A central broker plus bridges would add a moving part for no gain, since the ESP32 has no retain or LWT.
+1. **A backend is required.** Four of the five brokers have no WebSocket listener, the HTTP endpoints send no CORS headers, and writes need safety logic (fuel pump run limit, command confirmation) that must not live in a browser tab.
+2. **There are five separate brokers.** The backend connects to each directly: four across the LAN, and the diesel-heater one on localhost. A central broker plus bridges would add a moving part for no gain, since the ESP32 has no retain or LWT.
 3. **Nothing has auth.** Everything is LAN-trust, and the dashboard follows suit: no login or PIN (decided). It must not be exposed beyond the LAN.
 4. **Most device states are *commanded*, not measured** (valve, relays, pump). The UI should word them as "Valve: open" rather than implying flow is confirmed.
 
@@ -47,8 +47,8 @@ flowchart LR
     circ["circulate Pi<br/>.50 · Mosquitto 1883"]
     tank["tank-controller Pi<br/>.241 · Mosquitto 1883 · HTTP 80"]
     pump["heater-controller ESP32<br/>.240 · PicoMQTT 1883"]
-    diesel["diesel-heater Pi<br/>Mosquitto 1883"]
-    subgraph host["rv-monitor host (Linux)"]
+    subgraph host["rv-server .190 (Ubuntu 26.04 x86-64)"]
+      diesel["diesel-heater.service<br/>+ local Mosquitto 1883"]
       api["ASP.NET Core backend<br/>source adapters · state store<br/>command service · history"]
       spa["React UI (static files)"]
     end
@@ -58,7 +58,7 @@ flowchart LR
   circ <-->|"rv/circulate/#"| api
   tank <-->|"rv/tank-controller/#"| api
   pump <-->|"heater-controller/#"| api
-  diesel <-->|"rv/diesel-heater/#"| api
+  diesel <-->|"rv/diesel-heater/# (localhost)"| api
   api -->|"SignalR state stream"| browser
   browser -->|"REST commands"| api
   api -.->|serves| spa
@@ -74,7 +74,7 @@ flowchart LR
     - Discovers device instances dynamically.
   - `CirculateSource` and `TankHeatSource`: MQTT on `rv/.../#`. `TankHeatSource` also polls `/api/status` every 60 s for `recentEvents`.
   - `FuelPumpSource`: MQTT 3.1.1 with client ID ≤ 64 chars. Derives `stateSince` and manual run time from transitions.
-  - `DieselHeaterSource`: MQTT on `rv/diesel-heater/#`. Maps the retained status and config into `RvState.dieselHeater`, and correlates `config/set` and `command` results by `requestId`.
+  - `DieselHeaterSource`: MQTT on `rv/diesel-heater/#`, connecting to `127.0.0.1:1883` because that service shares the rv-monitor host. Maps the retained status and config into `RvState.dieselHeater`, and correlates `config/set` and `command` results by `requestId`.
 - **State store:** a single normalized `RvState` (§4). It coalesces changes and pushes to clients at most 2 Hz over SignalR. New clients get a full snapshot, then deltas.
 - **Command service:** REST endpoints (§5).
   - Every command gets an ID and a pending state, and is confirmed by the resulting state change (or times out).
@@ -94,16 +94,32 @@ Chosen to match the existing controller repos.
 | Logging | NLog → journald | Same as the controllers |
 | History | SQLite (`Microsoft.Data.Sqlite`) | Single file, no server, fine for 1-min samples |
 | Frontend | React + TypeScript + Vite, `@microsoft/signalr` | Most direct path from a Claude Design handoff. Built into `wwwroot`. |
-| Deploy | Self-contained `linux-x64` or `linux-arm64`, systemd unit, `deploy.ps1` over SSH | Same pattern as tank-controller. Works whichever Linux box is chosen. |
+| Deploy | Self-contained `linux-x64`, systemd unit, `deploy.ps1` over SSH (Posh-SSH) | Mirrors [`hln-diesel-controller/deploy/deploy.ps1`](../../hln-diesel-controller/deploy/deploy.ps1): stage the new build beside the running one, swap it in under `systemd-run` so a dropped SSH connection can't leave it half done, and roll back if it doesn't stay up. |
 
 ### Hosting
 
-The host will be **a Linux box; the hardware isn't chosen yet**. The plan doesn't depend on it:
-- Publish self-contained for whichever runtime the box needs (`linux-x64` or `linux-arm64`). The .NET runtime doesn't have to be installed.
-- Run it as a systemd unit with a DHCP reservation and hostname `rv-monitor`.
-- Keep it off the controller Pis, so a dashboard problem can't affect freeze protection. tank-controller also already owns port 80.
+The host is **`rv-server`**, `192.168.10.190`. Checked over SSH on 2026-09-16:
 
-**Also reserve DHCP leases** for `.50`, `.240` and `.241`. The ESP32 has no static IP option.
+| | |
+|---|---|
+| OS | Ubuntu 26.04.1 LTS, kernel 7.0.0-31, **x86-64** |
+| Hardware | 4 cores, 7.2 GiB RAM, 57 GB disk (47 GB free) |
+| Network | `enp1s0` at 192.168.10.190/24 |
+| Clock | UTC, chrony running |
+| .NET | **not installed**, so publish self-contained `linux-x64` |
+| ICU | libicu78 present (.NET needs it for time zones) |
+| Broker | Mosquitto 2.0.22 on 1883, `allow_anonymous true`, no WebSocket listener |
+| Listening | only 22, 53 and 1883. **80 and 8080 are free** |
+| Already running | `diesel-heater.service` from `/home/bg/diesel-heater`, with state in `/var/lib/diesel-heater` |
+| SSH user | `bg`, in the `sudo` group (sudo asks for a password) |
+
+What that means for rv-monitor:
+- It shares the box with the diesel-heater manager. That service is the only thing allowed to command the heater, so rv-monitor talks to it only over MQTT and never touches the Tuya controller. There's plenty of headroom: the heater service uses about 94 MB of 7.2 GiB.
+- `DieselHeaterSource` connects to `127.0.0.1:1883`. The other three sources are remote.
+- Serve the UI on **port 80**. The service runs as `bg`, so the unit needs `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
+- The server clock is UTC, so render timestamps in the browser's local time.
+
+**Also reserve DHCP leases** for `.50`, `.190`, `.240` and `.241`. The ESP32 has no static IP option.
 
 ## 4. Normalized state model (UI contract)
 
@@ -224,13 +240,13 @@ A **mock mode** (`--mock`) replays `docs/reference/cerbo-topics-2026-09-13.json`
 
 | # | Phase | Deliverables | Done when |
 |---|---|---|---|
-| 0 | Fix-ups and host | Cerbo and controller fix-ups from §9 triaged. DHCP reservations. Heater firmware commits pushed. Linux host chosen. | Host available on the LAN |
+| 0 | Fix-ups | Cerbo and controller fix-ups from §9 triaged. DHCP reservations for `.50`, `.190`, `.240`, `.241`. Heater firmware commits pushed. | Fix-ups triaged; every device at a fixed address |
 | 1 | UI design | Claude Design session from [claude-design-prompt.md](claude-design-prompt.md) | Overview + detail screens + control flows approved |
 | 2 | Backend skeleton + Victron (read-only) | Solution scaffold, `VictronSource`, `StateStore`, SignalR hub, JSON debug page, mock mode, tests over captured payloads | Live Victron values stream to a browser on the LAN |
 | 3 | Controllers (read-only) | `CirculateSource`, `TankHeatSource`, `FuelPumpSource`, `DieselHeaterSource`, health/staleness, sensor-name cross-reference | All five sources show live and correctly go stale/offline when unplugged |
 | 4 | UI build | React app implementing the approved design against `RvState` (mock and live) | Desktop layout (plus phone overview) working on live data |
 | 5 | Controls | Command service, generator/fuel-pump/diesel-heater/config endpoints, confirmations, audit log, fuel-pump run limit | Each control exercised on the real hardware; fail-safe guard tested |
-| 6 | Deploy | Linux host setup, `deploy.ps1`, systemd unit | Survives reboot of host and of each device |
+| 6 | Deploy | `deploy.ps1` mirroring the diesel-heater one, systemd unit on `rv-server`, UI on port 80 | Reachable at `http://rv-server/`, and survives a reboot of the host and of each device |
 | 7 | History and alerts | SQLite sampler, 24 h/7 d charts, alert rules (low SOC, freezing temps while protection inactive, fail-safe tripped, source offline, inverter alarms, sensor low battery) | Charts and alerts visible in the UI |
 
 ## 9. Fix-ups found on existing systems
@@ -270,18 +286,17 @@ These are independent of the dashboard, but several affect what it can show trut
 
 | Topic | Decision |
 |---|---|
-| Host | A Linux box; hardware not chosen yet |
+| Host | `rv-server` at 192.168.10.190 — Ubuntu 26.04 x86-64, publish target `linux-x64`, UI on port 80 |
 | Primary screen | PC form factor (desktop browser). Phone is secondary. |
 | Control access | No PIN; anyone on the LAN can use controls |
 | Tank heater sensor | Switching to instance 33 "Tanks" (in progress in tank-controller) |
 | Generator wiring | Shares AC-in 1 with shore through a transfer switch |
 
 **Still open**
-1. **Host hardware:** x64 or arm64. This only changes the publish target.
-2. **History:** are charts wanted in v1, or is phase 7 fine?
+1. **History:** are charts wanted in v1, or is phase 7 fine?
 
 ## Alternatives considered
 
 - **Browser talks straight to the devices:** not possible (no WS/CORS), and unsafe for controls.
-- **Home Assistant or Node-RED:** works, but would need MQTT integrations built for all three custom devices anyway, and gives less control over the UI and the safety logic. A custom app matches the existing .NET controllers.
-- **Central Mosquitto bridging all brokers:** extra moving part. The backend connecting to four brokers is simpler, and the ESP32's broker can't be bridged cleanly (no retain or LWT).
+- **Home Assistant or Node-RED:** works, but would need MQTT integrations built for all four custom devices anyway, and gives less control over the UI and the safety logic. A custom app matches the existing .NET controllers.
+- **Central Mosquitto bridging all brokers:** extra moving part. The backend connecting to five brokers is simpler, and the ESP32's broker can't be bridged cleanly (no retain or LWT).
