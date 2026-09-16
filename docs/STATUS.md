@@ -8,8 +8,11 @@ The dashboard is deployed and live at **http://rv-server/**, reading all five sy
 |---|---|
 | Backend | ASP.NET Core on .NET 10, five MQTT sources → one `RvState`, pushed over SignalR |
 | Frontend | Angular 22 (zoneless, signals), all nine screens from the design handoff |
-| Deploy | `systemd` unit on rv-server, port 80, self-contained `linux-x64`, survives reboot |
-| Tests | 84 xUnit tests over the projections, staleness rules and the fuel-pump derivations |
+| Deploy | `systemd` unit on rv-server, port 80, self-contained `linux-x64`, enabled at boot |
+| Tests | 97 xUnit + 25 Vitest — projections, staleness, the fuel-pump derivations, request validation, formatting, alert rules and the confirmation flow |
+
+Four independent reviews ran over this work (two on the backend sources, one on the command layer, one on
+the frontend). Their findings are applied; the ones worth knowing about are in the notes below.
 
 **Verified against the real hardware:** every source online; battery, solar, inverter, AC, generator,
 all eight Ruuvi sensors, both freeze-protection controllers, the fuel pump and the heater manager.
@@ -58,3 +61,8 @@ Unchanged from [PLAN.md §9](PLAN.md), still open:
 - Phase 7 in [DEV-PLAN.md](DEV-PLAN.md): history charts and alert rules. The design already shows the
   24-hour charts as a dashed "PLANNED" placeholder, so the screens are complete without them.
 - Exercise the equipment controls with someone watching.
+- `CommandService` and the run limiter have no tests of their own yet: they need the sources behind an
+  interface before they can be faked. The pump-run arithmetic they depend on is covered by
+  `FuelPumpTrackerTests`, and the request validation by `ValidationTests`.
+- The tank controller's relay events still show `76 °F` readings from before the sensor change, since
+  they were recorded while it followed the inverter compartment.
