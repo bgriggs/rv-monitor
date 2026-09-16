@@ -20,6 +20,9 @@ src/RvMonitor.Server/wwwroot/
 appsettings.*.local.json
 .env
 
+# Browser automation scratch output
+.playwright-mcp/
+
 # OS / editors
 .DS_Store
 Thumbs.db

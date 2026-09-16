@@ -1,0 +1,237 @@
+using System.Text.Json;
+using RvMonitor.Server.Sources.Controllers;
+using RvMonitor.Server.Sources.DieselHeater;
+
+namespace RvMonitor.Tests;
+
+/// <summary>
+/// The status and settings below are the real payloads from the manager on rv-server, captured on the
+/// evening of 2026-09-15 Mountain (02:50 UTC on the 16th) while it was holding the Minimum Temperature.
+/// </summary>
+public class HeaterProjectionTests
+{
+    private const string StatusJson =
+        """
+        {"asOf":"2026-09-16T02:50:02.2158962Z","enabled":true,"away":false,"activity":"minimum",
+         "activitySince":"2026-09-16T01:39:00.6489612Z","rationing":false,
+         "cabin":{"temperatureF":71.8,"source":"ruuvi"},"outsideTemperatureF":52.4,"intakeTemperatureF":57.6,
+         "panelTemperatureF":68,
+         "heater":{"reachable":true,"on":false,"runState":"stopped","heatLevel":1,"mode":"manual",
+                   "faultCode":99,"lastFaultCode":32,"supplyVoltage":13.6},
+         "warmUpPlan":{"wakeAt":"2026-09-16T13:30:00Z","targetF":67,"reachBy":"2026-09-16T12:10:00Z",
+                       "startAt":"2026-09-16T11:10:00Z","heatLevelCap":4,
+                       "levels":[{"from":"2026-09-16T11:10:45.7316488Z","heatLevel":4}],
+                       "estimatedFuelGal":0.099,"extraLearningMargin":true,"reachable":true},
+         "hold":null,"manualOverride":null,"faults":{"retriesUsed":0,"nextRetryAt":null},
+         "fuel":{"senderLevelPct":78,"transferPumpState":"idle","transferPumpKnown":true,"fuelDepthCm":null,
+                 "auxTankGal":null,"fuelConsumedGal":0,"fuelConsumedSince":"2026-09-16T01:39:00.355226Z",
+                 "calibrationPoints":1,"fuelUseFactor":1},
+         "batterySoc":99.8,
+         "heatModel":{"warmUpsLearned":0,"fittedAt":"2026-09-16T02:44:37.4331216Z","minutesLearned":61,
+                      "lossPerMinute":0.00364,"gainPerMinuteF":[0.08,0.14,0.2,0.26],"startDelayMins":5},
+         "clockSynchronized":true,"lastError":null,"lastErrorAt":null}
+        """;
+
+    private const string ConfigJson =
+        """
+        {"enabled":true,"minimumTemperatureF":45,"hysteresisF":5,"faultRetries":3,
+         "wakeTarget":{"time":"07:30","temperatureF":67},"holdLimitMins":240,"warmUpMarginMins":20}
+        """;
+
+    private static (HeaterStatusDto Status, HeaterConfigDto Config) Parse() =>
+        (ControllerJson.Parse<HeaterStatusDto>(StatusJson)!, ControllerJson.Parse<HeaterConfigDto>(ConfigJson)!);
+
+    [Fact]
+    public void Activity_uses_the_designs_vocabulary()
+    {
+        var (status, config) = Parse();
+
+        var state = HeaterProjection.Project(status, config, []);
+
+        Assert.Equal("Minimum", state!.Activity);
+        Assert.Equal(new DateTimeOffset(2026, 9, 16, 1, 39, 0, 648, TimeSpan.Zero).AddTicks(9612), state.ActivitySince);
+        Assert.False(state.Away);
+        Assert.False(state.Rationing);
+        Assert.True(state.ClockSynchronized);
+    }
+
+    [Theory]
+    [InlineData("warmUp", "Warm-up")]
+    [InlineData("hold", "Hold")]
+    [InlineData("manualOverride", "Manual Override")]
+    [InlineData("faultLockout", "Fault Lockout")]
+    [InlineData("disabled", "Disabled")]
+    public void Every_activity_maps_to_its_designed_name(string raw, string expected)
+    {
+        var (status, config) = Parse();
+
+        var state = HeaterProjection.Project(status with { Activity = raw }, config, []);
+
+        Assert.Equal(expected, state!.Activity);
+    }
+
+    [Fact]
+    public void Heater_readings_map_including_no_fault()
+    {
+        var (status, config) = Parse();
+
+        var heater = HeaterProjection.Project(status, config, [])!.Heater;
+
+        Assert.NotNull(heater);
+        Assert.True(heater.Reachable);
+        Assert.False(heater.On);
+        Assert.Equal("Stopped", heater.RunState);
+        Assert.Equal("Manual", heater.Mode);
+        // 99 is the heater's "no fault" code and its normal idle value, so it must not reach the UI as a
+        // fault at all.
+        Assert.Null(heater.FaultCode);
+        // The last code it did report is kept: the design shows it as history.
+        Assert.Equal(32, heater.LastFaultCode);
+        Assert.Equal(13.6, heater.SupplyVoltage!.Value, 1);
+    }
+
+    [Fact]
+    public void The_warm_up_plan_carries_its_times_and_estimate()
+    {
+        var (status, config) = Parse();
+
+        var plan = HeaterProjection.Project(status, config, [])!.WarmUpPlan;
+
+        Assert.NotNull(plan);
+        Assert.Equal(67, plan.TargetF);
+        Assert.Equal(4, plan.HeatLevelCap);
+        Assert.Equal(0.099, plan.EstimatedFuelGal!.Value, 3);
+        Assert.True(plan.ExtraLearningMargin);
+        Assert.True(plan.Reachable);
+        Assert.Single(plan.Levels);
+    }
+
+    [Fact]
+    public void A_real_fault_code_is_kept()
+    {
+        var (status, config) = Parse();
+        var faulted = status with { Heater = status.Heater! with { FaultCode = 32 } };
+
+        Assert.Equal(32, HeaterProjection.Project(faulted, config, [])!.Heater!.FaultCode);
+    }
+
+    [Theory]
+    [InlineData("idle", "Idle")]
+    [InlineData("pumping", "Pumping")]
+    [InlineData("shortWait", "Waiting to retry (1 h)")]
+    [InlineData("longWait", "Waiting to retry (6 h)")]
+    [InlineData("manual", "Manual")]
+    [InlineData("failsafe", "Fail-safe tripped")]
+    public void Every_transfer_pump_state_reads_as_plain_language(string raw, string expected)
+    {
+        var (status, config) = Parse();
+        var withPump = status with { Fuel = status.Fuel! with { TransferPumpState = raw } };
+
+        // shortWait and longWait are exactly the states Rationing is about, so a raw camelCase code
+        // reaching the screen would be at the worst possible moment.
+        Assert.Equal(expected, HeaterProjection.Project(withPump, config, [])!.Fuel!.TransferPumpState);
+    }
+
+    [Fact]
+    public void Settings_without_a_status_do_not_claim_the_clock_is_synchronized()
+    {
+        var (_, config) = Parse();
+
+        // Null means "we cannot say", which is different from asserting the clock is fine.
+        Assert.Null(HeaterProjection.Project(null, config, [])!.ClockSynchronized);
+    }
+
+    [Fact]
+    public void Fuel_keeps_gallons_absent_until_calibration_covers_the_level()
+    {
+        var (status, config) = Parse();
+
+        var fuel = HeaterProjection.Project(status, config, [])!.Fuel;
+
+        Assert.NotNull(fuel);
+        Assert.Equal(78, fuel.SenderLevelPct);
+        Assert.Equal("Idle", fuel.TransferPumpState);
+        // One calibration point: gallons and depth stay null, and the design shows "not yet", not zero.
+        Assert.Null(fuel.AuxTankGal);
+        Assert.Null(fuel.FuelDepthCm);
+        Assert.Equal(1, fuel.CalibrationPoints);
+    }
+
+    [Fact]
+    public void Settings_come_from_the_config_topic_because_status_carries_none()
+    {
+        var (status, config) = Parse();
+
+        var settings = HeaterProjection.Project(status, config, [])!.Settings;
+
+        Assert.NotNull(settings);
+        Assert.Equal(45, settings.MinimumTemperatureF);
+        Assert.Equal(5, settings.HysteresisF);
+        Assert.Equal("07:30", settings.WakeTarget.Time);
+        Assert.Equal(67, settings.WakeTarget.TemperatureF);
+        Assert.Equal(240, settings.HoldLimitMins);
+        Assert.Equal(20, settings.WarmUpMarginMins);
+    }
+
+    [Fact]
+    public void A_status_with_no_settings_yet_still_projects()
+    {
+        var (status, _) = Parse();
+
+        var state = HeaterProjection.Project(status, null, []);
+
+        // Both topics are retained, but they arrive separately; the UI must survive the gap.
+        Assert.NotNull(state);
+        Assert.Null(state.Settings);
+        Assert.Equal("Minimum", state.Activity);
+    }
+
+    [Fact]
+    public void Nothing_from_the_manager_projects_to_null()
+    {
+        Assert.Null(HeaterProjection.Project(null, null, []));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"warmUpStarted","at":"2026-09-16T11:10:00Z"}""", "Warm-up started")]
+    [InlineData("""{"type":"holdEnded","at":"2026-09-16T13:30:00Z","reason":"limit"}""", "Hold ended (Hold Limit reached)")]
+    [InlineData("""{"type":"faultLockout","at":"2026-09-16T05:31:00Z"}""", "Fault Lockout — the heater stopped itself and will not restart")]
+    [InlineData("""{"type":"heaterCommanded","at":"2026-09-16T04:58:00Z","on":true,"heatLevel":4}""", "Heater commanded on at Heat Level 4")]
+    [InlineData("""{"type":"manualOverrideStarted","at":"2026-09-16T21:12:00Z","change":"switchedOn"}""", "Manual Override started · switched on by hand")]
+    [InlineData("""{"type":"cabinSourceChanged","at":"2026-09-16T01:12:00Z","source":"panel"}""", "Cabin source changed to the Panel sensor")]
+    [InlineData("""{"type":"enabledChanged","at":"2026-09-16T19:39:00Z","enabled":false}""", "Heater manager disabled — nothing is protecting the Cabin")]
+    public void Events_become_plain_sentences(string json, string expected)
+    {
+        var raw = JsonDocument.Parse(json).RootElement;
+        var dto = new HeaterEventDto(
+            raw.GetProperty("at").GetDateTimeOffset(),
+            raw.GetProperty("type").GetString()!,
+            raw);
+
+        Assert.Equal(expected, HeaterEventSentences.ToEvent(dto).Sentence);
+    }
+
+    [Fact]
+    public void An_unknown_event_still_reads_as_a_sentence()
+    {
+        var raw = JsonDocument.Parse("""{"type":"somethingNew","at":"2026-09-16T01:00:00Z"}""").RootElement;
+        var dto = new HeaterEventDto(DateTimeOffset.UtcNow, "somethingNew", raw);
+
+        // Better a plain type than a silent gap in the activity list.
+        Assert.Equal("Something new", HeaterEventSentences.ToEvent(dto).Sentence);
+    }
+
+    [Fact]
+    public void Reaching_the_target_late_reads_differently_from_on_time()
+    {
+        var onTime = JsonDocument.Parse("""{"type":"warmUpReached","at":"2026-09-16T12:04:00Z","onTime":true}""").RootElement;
+        var late = JsonDocument.Parse("""{"type":"warmUpReached","at":"2026-09-16T12:40:00Z","onTime":false}""").RootElement;
+
+        Assert.Equal(
+            "Reached the Wake Target on time",
+            HeaterEventSentences.ToEvent(new HeaterEventDto(DateTimeOffset.UtcNow, "warmUpReached", onTime)).Sentence);
+        Assert.Equal(
+            "Reached the Wake Target late",
+            HeaterEventSentences.ToEvent(new HeaterEventDto(DateTimeOffset.UtcNow, "warmUpReached", late)).Sentence);
+    }
+}

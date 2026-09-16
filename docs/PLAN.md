@@ -52,7 +52,7 @@ flowchart LR
     subgraph host["rv-server .190 (Ubuntu 26.04 x86-64)"]
       diesel["diesel-heater.service<br/>+ local Mosquitto 1883"]
       api["ASP.NET Core backend<br/>source adapters · state store<br/>command service · history"]
-      spa["React UI (static files)"]
+      spa["Angular UI (static files)"]
     end
     browser["PC browser"]
   end
@@ -112,7 +112,7 @@ Chosen to match the existing controller repos.
 | MQTT | MQTTnet 5.2 | Already used in both Pi controllers. It supports 3.1.1 for the ESP32. |
 | Logging | NLog → journald | Same as the controllers |
 | History | SQLite (`Microsoft.Data.Sqlite`) | Single file, no server, fine for 1-min samples |
-| Frontend | React + TypeScript + Vite, `@microsoft/signalr` | Most direct path from a Claude Design handoff. Built into `wwwroot`. |
+| Frontend | Angular 22 (standalone components, signals), `@microsoft/signalr` | The owner's choice. The design handoff is framework-neutral, so its tokens, geometry and copy carry over unchanged. Built into `wwwroot`. |
 | Deploy | Self-contained `linux-x64`, systemd unit, `deploy.ps1` over SSH (Posh-SSH) | Mirrors [`hln-diesel-controller/deploy/deploy.ps1`](../../hln-diesel-controller/deploy/deploy.ps1): stage the new build beside the running one, swap it in under `systemd-run` so a dropped SSH connection can't leave it half done, and roll back if it doesn't stay up. |
 
 ### Hosting
@@ -271,7 +271,7 @@ rv-monitor/
       Commands/                 CommandService, confirmations, audit log
       History/                  (phase 7) SQLite sampler + queries
     RvMonitor.Tests/            parser/mapper tests using captured payloads, fake broker tests
-  web/                          React + TS + Vite app (builds into Server/wwwroot)
+  web/                          Angular 22 app (builds into Server/wwwroot)
   deploy/                       deploy.ps1, rv-monitor.service
 ```
 
@@ -285,7 +285,7 @@ A **mock mode** (`--mock`) replays `docs/reference/cerbo-topics-2026-09-13.json`
 | 1 | UI design | Claude Design session from [claude-design-prompt.md](claude-design-prompt.md) and [claude-design-prompt-diesel-heater.md](claude-design-prompt-diesel-heater.md) | **Done:** nine screens, every state and control flow, handed off in [design_handoff_rv_dashboard/](design_handoff_rv_dashboard/README.md) |
 | 2 | Backend skeleton + Victron (read-only) | Solution scaffold, `VictronSource`, `StateStore`, SignalR hub, JSON debug page, mock mode, tests over captured payloads | Live Victron values stream to a browser on the LAN |
 | 3 | Controllers (read-only) | `CirculateSource`, `TankHeatSource`, `FuelPumpSource`, `DieselHeaterSource` (status + config merge, recent-event buffer, startup backfill), health/staleness, sensor-name cross-reference | All five sources show live and correctly go stale/offline when unplugged |
-| 4 | UI build | React app implementing the approved design against `RvState` (mock and live) | Desktop layout (plus phone overview) working on live data |
+| 4 | UI build | Angular app implementing the approved design against `RvState` (mock and live). Build order in [DEV-PLAN.md](DEV-PLAN.md) | Desktop layout (plus phone overview) working on live data |
 | 5 | Controls | Command service, generator/fuel-pump/diesel-heater/config endpoints, confirmations, audit log, fuel-pump run limit | Each control exercised on the real hardware; fail-safe guard tested; every heater setting and command answered by the manager, including a refusal and a lost result |
 | 6 | Deploy | `deploy.ps1` mirroring the diesel-heater one, systemd unit on `rv-server`, UI on port 80 | Reachable at `http://rv-server/`, and survives a reboot of the host and of each device |
 | 7 | History and alerts | SQLite sampler, 24 h/7 d charts, alert rules (low SOC, freezing temps while protection inactive, fail-safe tripped, source offline, inverter alarms, sensor low battery, Manual Override, Fault Lockout, Rationing, heater manager disabled, heater unreachable) | Charts and alerts visible in the UI |
