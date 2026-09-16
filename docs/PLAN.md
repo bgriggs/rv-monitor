@@ -30,7 +30,7 @@ Reference docs:
 | circulate `192.168.10.50` | MQTT 1883 → `rv/circulate/#` | Retained status, config and availability. Config can be edited over MQTT. No manual command. |
 | tank-controller `192.168.10.241` | MQTT 1883 → `rv/tank-controller/#` (+ HTTP `/api/status` for events) | Same pattern as circulate. Threshold edits briefly cycle the heaters off. |
 | heater-controller `192.168.10.240` | MQTT **3.1.1** 1883 → `heater-controller/#` | The device is its own broker. Status every 1 s. Commands `ON/OFF/AUTO` get no acknowledgment. |
-| diesel-heater service (Pi not bought yet; dev PC for now) | MQTT 1883 → `rv/diesel-heater/#` | Retained status, config and availability; `config/set` and `command` answered on `…/result` with the request's `requestId`. It alone commands the heater's Tuya WiFi controller. |
+| diesel-heater service on `rv-server` `192.168.10.190` | MQTT 1883 → `rv/diesel-heater/#` | Retained status, config and availability; `config/set` and `command` answered on `…/result` with the request's `requestId`. It alone commands the heater's Tuya WiFi controller. |
 
 Key constraints:
 1. **A backend is required.** Three of the four brokers have no WebSocket listener, the HTTP endpoints send no CORS headers, and writes need safety logic (fuel pump run limit, command confirmation) that must not live in a browser tab.

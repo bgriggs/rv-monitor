@@ -10,7 +10,7 @@ Compiled 2026-09-13 from the source repos plus a live, read-only probe of each d
 | Water line circulation | `C:\code\rv-circulate-water` | `circulate` → `192.168.10.50` | Raspberry Pi, .NET 8, solenoid relay on GPIO26 | Local Mosquitto 1883 (MQTT 5 client) | none |
 | Tank heaters | `C:\code\tank-controller` | `tank-controller` → `192.168.10.241` | Raspberry Pi 4, .NET 10, relay on GPIO26 | Local Mosquitto 1883, HTTP 80 | none |
 | Diesel heater fuel pump | `C:\code\heater-pump-controller` | `heater-controller` → `192.168.10.240` (DHCP) | ESP32, Arduino | Built-in PicoMQTT **broker** 1883 (3.1.1 only), HTTP 80, mDNS | none |
-| Diesel heater manager | `C:\code\hln-diesel-controller` | `diesel-heater` Pi (not bought yet); the Windows dev PC `192.168.10.19` meanwhile | .NET 10 service; drives the HLN heater's Tuya WiFi controller `192.168.10.35` over the LAN | Local Mosquitto 1883 (MQTT 5 client) | none |
+| Diesel heater manager | `C:\code\hln-diesel-controller` | `rv-server` → `192.168.10.190` (Ubuntu 26.04 x86-64) | .NET 10 systemd service; drives the HLN heater's Tuya WiFi controller `192.168.10.35` over the LAN | Local Mosquitto 1883 (MQTT 5 client) | none |
 
 None of the brokers has a WebSocket listener except the Cerbo's, and no HTTP endpoint sends CORS headers. **A browser cannot talk to these devices directly, so a backend is required.**
 
@@ -142,7 +142,7 @@ Runs the HLN Aerolyn 4000 diesel heater overnight. It keeps the Cabin above a Mi
 
 **The dashboard never talks to the heater's Tuya controller.** The service commands the heater itself and treats any change it didn't make as a Manual Override, so a second controller would fight it. Every heater control goes through the topics below.
 
-**Broker:** the service's own Mosquitto on port 1883, anonymous. The service's client ID is `diesel-heater-<machine>`, so the dashboard must use a different one. ⚠ While it runs on the Windows dev PC, that Mosquitto listens on localhost only; give it a LAN listener before the dashboard can connect.
+**Broker:** Mosquitto on `rv-server:1883`, anonymous, installed alongside the service. The service's client ID is `diesel-heater-<machine>`, so the dashboard must use a different one.
 
 | Topic | Dir | Retained | QoS | Payload |
 |---|---|---|---|---|
