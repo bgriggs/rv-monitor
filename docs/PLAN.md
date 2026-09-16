@@ -11,7 +11,7 @@ A dashboard website hosted on the RV's LAN. It brings the Victron power system a
 - **Water line circulation:** status and stage settings.
 - **Tank heaters:** status, on/off thresholds, and relay history.
 - **Diesel heater fuel pump:** aux tank level, pump state, and ON/OFF/AUTO controls.
-- **Diesel heater:** what the diesel-heater service is doing (Minimum Temperature, Warm-up, Hold, Manual Override, Fault Lockout), the heater's state, the Warm-up Plan, fuel used, and its settings and commands. The dashboard never commands the heater itself.
+- **Diesel heater:** what the diesel-heater manager is doing (Minimum Temperature, Warm-up, Hold, Manual Override, Fault Lockout), the heater's own state, the Warm-up Plan, what the Heat Model has learned, the Aux Tank and fuel used, recent activity, and its settings and commands. The dashboard never commands the heater itself.
 - **Everything:** per-source connection health (online / stale / offline).
 
 **Later phases:** history charts, alerts, and the controller firmware and service improvements listed in §9.
@@ -19,8 +19,10 @@ A dashboard website hosted on the RV's LAN. It brings the Victron power system a
 Reference docs:
 - [victron-data-map.md](victron-data-map.md): every Cerbo topic used, with enums and live samples
 - [controllers-data-map.md](controllers-data-map.md): the four controllers' interfaces, payloads and quirks
-- [claude-design-prompt.md](claude-design-prompt.md): prompt to start the UI in Claude Design
+- [claude-design-prompt.md](claude-design-prompt.md) and [claude-design-prompt-diesel-heater.md](claude-design-prompt-diesel-heater.md): the briefs the UI was designed from
+- [design_handoff_rv_dashboard/](design_handoff_rv_dashboard/README.md): the approved design — every screen and state, with its tokens and vocabulary
 - [reference/cerbo-topics-2026-09-13.json](reference/cerbo-topics-2026-09-13.json): full Cerbo topic snapshot, usable as mock data
+- The manager's own docs: [hln-diesel-controller CONTEXT.md](../../hln-diesel-controller/CONTEXT.md) for the domain terms, [its PLAN.md](../../hln-diesel-controller/docs/PLAN.md) for how it decides
 
 ## 2. What the investigation found
 
@@ -74,7 +76,10 @@ flowchart LR
     - Discovers device instances dynamically.
   - `CirculateSource` and `TankHeatSource`: MQTT on `rv/.../#`. `TankHeatSource` also polls `/api/status` every 60 s for `recentEvents`.
   - `FuelPumpSource`: MQTT 3.1.1 with client ID ≤ 64 chars. Derives `stateSince` and manual run time from transitions.
-  - `DieselHeaterSource`: MQTT on `rv/diesel-heater/#`, connecting to `127.0.0.1:1883` because that service shares the rv-monitor host. Maps the retained status and config into `RvState.dieselHeater`, and correlates `config/set` and `command` results by `requestId`.
+  - `DieselHeaterSource`: MQTT on `rv/diesel-heater/#`, connecting to `127.0.0.1:1883` because that service shares the rv-monitor host.
+    - Merges two retained topics into `RvState.dieselHeater`: `status` (everything the manager sees and is doing) and `config` (the settings). The status carries no settings, so a client reading only `status` would show none.
+    - Keeps the last 50 `events` for the UI's recent-activity list and backfills them at startup, because `events` isn't retained: after a restart the list would otherwise be empty until the next thing happened.
+    - Correlates `config/set` and `command` results by `requestId`.
 - **State store:** a single normalized `RvState` (§4). It coalesces changes and pushes to clients at most 2 Hz over SignalR. New clients get a full snapshot, then deltas.
 - **Command service:** REST endpoints (§5).
   - Every command gets an ID and a pending state, and is confirmed by the resulting state change (or times out).
@@ -82,6 +87,20 @@ flowchart LR
   - Controls are refused when their source is stale or offline.
 - **Cross-referencing:** maps each controller's `SensorVRMInstance` to the Cerbo sensor `CustomName`, so the UI can show "Following: Tanks". That makes a mis-set sensor visible.
 - **History** (phase 7): SQLite with 1-minute samples of SOC, battery V/A, PV W, AC/DC loads, temps and relay states. Keeps 90 days.
+
+### Working with the diesel heater manager
+
+It is a peer service, not a device: it already does the deciding, keeps its own history, and is the only thing allowed to command the heater. rv-monitor is a window onto it, plus a way to change its settings.
+
+- **Never command the heater.** The manager treats any change it didn't make as a Manual Override and stands down until midnight, so a second controller would fight it and silently drop freeze protection with it. Everything goes through `config/set` and `command`.
+- **Distinct client IDs.** The manager connects as `diesel-heater-<machine>` (its own broker), `diesel-heater-cerbo-<machine>` and `diesel-heater-pump-<machine>`. rv-monitor's clients are `rv-monitor-<source>-<machine>`: a collision would disconnect the manager from the Cerbo or the pump, which is a heating failure, not a dashboard one.
+- **Both services read the Cerbo and the pump ESP32.** Two keepalives to the Cerbo are harmless — each connection gets its own republish. The ESP32's broker then has two subscribers; it allows 1 KB messages and 64-character client IDs.
+- **A result that never arrives means *unknown*, not *failed*.** `config/set/result` and `command/result` go out at QoS 0 and aren't retained, so one can be lost. On a timeout, re-read the retained `config` and `status` before telling the user anything.
+- **Commands answer at different speeds.** `recordFuelMeasurement` and `resetFuelConsumed` are answered at once; `releaseOverride`, `clearFaultLockout`, `endHold` and `setAway` go through the control loop, which may be mid heater command, and the manager gives up on them after 30 s.
+- **Never publish a retained request.** A retained `config/set` or `command` is refused and cleared — it would otherwise re-run every time the manager reconnects.
+- **Whose number wins.** The manager also publishes `batterySoc` and `fuel.senderLevelPct`, which rv-monitor has first-hand from the Cerbo and the ESP32. The dashboard shows its own for those, and the manager's only for what it alone knows: Fuel Depth, Aux Tank gallons, Fuel Consumed, the Fuel Calibration and the learned fuel-use factor.
+- **A manual fill changes what the manager does.** Running the fuel pump from the dashboard appears there as `pumping`; a refill ends Rationing, and latching the fail-safe starts it.
+- **Its history.** The manager keeps 1-minute samples and every event forever in SQLite at `/var/lib/diesel-heater/diesel-heater.db` (WAL, `PRAGMA user_version = 1`), on the same box. rv-monitor samples the heater section itself like every other source, and opens that file **read-only** for one purpose: backfilling recent events at startup. Check `user_version` first and carry on without the backfill if it isn't 1 or the file isn't there — the dashboard must never be the reason the manager can't write. SQLite can't open a WAL database truly read-only either: it still needs write access to the `-shm` and `-wal` files beside it, which running rv-monitor as `bg`, the manager's own user, gives it.
 
 ### Tech stack
 
@@ -117,7 +136,7 @@ What that means for rv-monitor:
 - It shares the box with the diesel-heater manager. That service is the only thing allowed to command the heater, so rv-monitor talks to it only over MQTT and never touches the Tuya controller. There's plenty of headroom: the heater service uses about 94 MB of 7.2 GiB.
 - `DieselHeaterSource` connects to `127.0.0.1:1883`. The other three sources are remote.
 - Serve the UI on **port 80**. The service runs as `bg`, so the unit needs `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
-- The server clock is UTC, so render timestamps in the browser's local time.
+- The server clock is UTC. The UI renders times in **Mountain Time**, not the browser's zone: the manager's Wake Target and Override Limit are Mountain wherever the RV is, and the design uses Mountain throughout, so mixing zones would mislead.
 
 **Also reserve DHCP leases** for `.50`, `.190`, `.240` and `.241`. The ESP32 has no static IP option.
 
@@ -163,14 +182,25 @@ The UI consumes a single `RvState`. The names below are a starting point; they'l
                 "onHours30d": 0, "onPercent30d": 0, "onBelowF": 34, "offAboveF": 34.5, "recentEvents": [] },
   "fuelPump": { "levelPct": 91.5, "pumpOn": false, "state": "idle", "manual": false, "failsafe": false,
                 "stateSince": "...", "manualRunSecs": null, "manualRunLimitSecs": 150 },
-  "dieselHeater": { "enabled": true, "away": false, "activity": "warmUp", "activitySince": "...", "rationing": false,
-                    "cabinF": 61.8, "cabinSource": "ruuvi",
-                    "heater": { "reachable": true, "on": true, "runState": "heating", "heatLevel": 4, "faultCode": 99 },
-                    "warmUpPlan": { "wakeAt": "...", "targetF": 67, "startAt": "...", "reachBy": "...", "estimatedFuelGal": 0.12 },
+  // Mirrors the manager's status and config topics field for field (controllers-data-map.md §4)
+  "dieselHeater": { "enabled": true, "away": false, "activity": "minimum", "activitySince": "...", "rationing": false,
+                    "cabin": { "temperatureF": 72.5, "source": "ruuvi" },   // ruuvi | panel | unavailable
+                    "outsideTemperatureF": 53.7, "intakeTemperatureF": 59.0, "panelTemperatureF": 68.0,
+                    "heater": { "reachable": true, "on": false, "runState": "stopped", "heatLevel": 1, "mode": "manual",
+                                "faultCode": 99, "lastFaultCode": 32, "supplyVoltage": 13.6 },
+                    "warmUpPlan": { "wakeAt": "...", "targetF": 67, "reachBy": "...", "startAt": "...", "heatLevelCap": 4,
+                                    "levels": [{ "from": "...", "heatLevel": 4 }], "estimatedFuelGal": 0.107,
+                                    "extraLearningMargin": true, "reachable": true },
                     "hold": null, "manualOverride": null, "faults": { "retriesUsed": 0, "nextRetryAt": null },
-                    "fuelConsumedGal": 3.42, "fuelConsumedSince": "...", "auxTankGal": 0.91, "lastError": null,
+                    "fuel": { "senderLevelPct": 78.2, "transferPumpState": "idle", "transferPumpKnown": true,
+                              "fuelDepthCm": null, "auxTankGal": null, "fuelConsumedGal": 0.0,
+                              "fuelConsumedSince": "...", "calibrationPoints": 1, "fuelUseFactor": 1.0 },
+                    "heatModel": { "warmUpsLearned": 0, "fittedAt": null, "minutesLearned": 2, "lossPerMinute": 0.0041,
+                                   "gainPerMinuteF": [0.1, 0.18, 0.27, 0.35], "startDelayMins": 3.0 },
+                    "clockSynchronized": true, "lastError": null, "lastErrorAt": null,
                     "settings": { "minimumTemperatureF": 45, "hysteresisF": 5, "faultRetries": 3,
-                                  "wakeTarget": { "time": "07:30", "temperatureF": 67 }, "holdLimitMins": 240, "warmUpMarginMins": 20 } },
+                                  "wakeTarget": { "time": "07:30", "temperatureF": 67 }, "holdLimitMins": 240, "warmUpMarginMins": 20 },
+                    "recentEvents": [{ "at": "...", "type": "heaterCommanded", "on": true, "heatLevel": 4 }] },
   "commands": [{ "id": "c-123", "kind": "generator.start", "status": "pending", "requestedAt": "..." }]
 }
 ```
@@ -181,6 +211,15 @@ Derived rules:
   - Show `generator` when `generator.state` is running, warm-up or cool-down; otherwise `shore`.
   - A generator started at its own panel, not through the Cerbo, will still show as shore until the feedback input (§9.2) is fixed and used.
 - Temperatures in °F, matching the Cerbo's display setting. Pressure is shown only when non-null.
+- Diesel heater — what "absent" means, since most of its nulls are "not yet" rather than a fault:
+  - `activity` is null until the manager's first decision, and the whole `heater` block is null until the heater has either answered or been found unreachable.
+  - `warmUpPlan` is null while Away, while Rationing, while the Cabin is being held at the target, and before the clock is synchronized. `reachable: false` means even the earliest allowed start (8 h ahead) falls short.
+  - `fuel.fuelDepthCm` and `fuel.auxTankGal` are null until the Fuel Calibration has points either side of the current Sender Level, so a new install shows no Aux Tank gallons.
+  - `warmUpPlan.extraLearningMargin` is true while `heatModel.warmUpsLearned` is under 5: the plan then starts an hour earlier than the model says it needs to. Trust the flag rather than recomputing the rule.
+  - `heater.faultCode` 99 means no fault; any other number is one.
+  - `lastError` is cleared by the next command the heater accepts, so a non-null value is current.
+  - `batterySoc` isn't mirrored: SOC comes from the Victron source.
+  - Contract times are UTC and rendered Mountain; `settings.wakeTarget.time` is already a Mountain `HH:mm`, and a Manual Override's `endsAt` is the next Mountain midnight.
 
 ## 5. Controls and safety rules
 
@@ -193,11 +232,11 @@ Derived rules:
 | Fuel pump AUTO | `POST /api/fuel-pump/auto` | publish `AUTO` | `manual == false` within 3 s | The UI notes this retries a fill immediately if below 30 %. |
 | Circulate settings | `PATCH /api/circulate/config` | publish to `rv/circulate/config/set` (not retained) | matching `config/set/result` with `success` within 5 s | Same ranges validated client-side. Serialize edits, because results have no correlation ID. |
 | Tank heat thresholds | `PATCH /api/tank-heat/config` | publish to `rv/tank-controller/config/set` | `config/set/result` within 5 s | Warn that saving briefly turns the heaters off. Enforce off ≥ on. |
-| Diesel heater settings | `PATCH /api/diesel-heater/config` | publish to `rv/diesel-heater/config/set` (not retained) with a `requestId` | `config/set/result` with that `requestId` and `success` within 5 s | Same ranges validated client-side. Turning `enabled` off gets a confirmation step: nothing then protects the Minimum Temperature. |
-| Diesel heater commands | `POST /api/diesel-heater/commands/{releaseOverride \| clearFaultLockout \| endHold \| setAway \| recordFuelMeasurement \| resetFuelConsumed}` | publish to `rv/diesel-heater/command` (not retained) with a `requestId` | `command/result` with that `requestId` and `success` within 35 s (the service may be mid heater command) | Confirmation step on `clearFaultLockout` (suggest checking the heater first) and `resetFuelConsumed`. `recordFuelMeasurement` asks for the depth in cm from the Aux Tank's inside bottom. |
+| Diesel heater settings | `PATCH /api/diesel-heater/config` | publish to `rv/diesel-heater/config/set` (not retained) with a `requestId` | `config/set/result` with that `requestId` and `success` within 5 s | Same ranges validated client-side, including the Wake Target floor (`minimumTemperatureF + hysteresisF`, at most 80 °F), which moves as those two change. Turning `enabled` off gets a confirmation step: nothing then protects the Minimum Temperature. Adopt the `config` in the result rather than waiting for the retained topic. |
+| Diesel heater commands | `POST /api/diesel-heater/commands/{releaseOverride \| clearFaultLockout \| endHold \| setAway \| recordFuelMeasurement \| resetFuelConsumed}` | publish to `rv/diesel-heater/command` (not retained) with a `requestId` | `command/result` with that `requestId` and `success` within 35 s (the service may be mid heater command) | Confirmation step on `clearFaultLockout` (suggest checking the heater first), `resetFuelConsumed`, and `setAway` on (it ends any Warm-up or Hold). `recordFuelMeasurement` asks for the depth in cm from the Aux Tank's inside bottom: above 0 and at most 24, refused while the Transfer Pump is filling or unknown, or when the last minute carried fewer than 10 Sender Level reports. A command that doesn't apply (no Hold to end) fails with a message — show it. |
 
 General rules:
-- Every command is pending → confirmed / failed / timed out, and the result is pushed to all clients.
+- Every command is pending → confirmed / failed / timed out, and the result is pushed to all clients. For the diesel heater a timeout means *unknown*, not failed (§3): its results are QoS 0.
 - An audit log records time, client IP, command, result.
 - Controls are disabled when their source is stale or offline.
 - Access: LAN only, no authentication or PIN (decided). The deliberate confirmation step on each control is the only guard against accidental use.
@@ -213,6 +252,8 @@ General rules:
 | fuel pump | no status for 15 s | connection down, or no status for 60 s |
 | diesel heater | `now - status.asOf > 150 s` | `availability == offline` or connection down |
 | Each Ruuvi sensor | `Connected == 0`, or no update for 10 min | — |
+
+Three further diesel heater conditions are shown but aren't source health: `heater.reachable == false` (the manager can't reach the heater's WiFi controller, so every heater field is a last reading and must look like one), `clockSynchronized == false` (Warm-ups and Holds are waiting for the clock; the Minimum Temperature is still protected), and `cabin.source` of `panel` or `unavailable` (the Cabin Ruuvi has dropped out). When the manager itself is stale or offline, **nothing is controlling the heater and there is no fallback** — say so, and disable every heater control; the owner takes over in the heater's own phone app.
 
 ## 7. Project layout
 
@@ -234,20 +275,22 @@ rv-monitor/
   deploy/                       deploy.ps1, rv-monitor.service
 ```
 
-A **mock mode** (`--mock`) replays `docs/reference/cerbo-topics-2026-09-13.json` and the captured controller payloads, plus scripted scenarios (generator running, fail-safe, sensor offline). That allows UI work off the RV LAN.
+A **mock mode** (`--mock`) replays `docs/reference/cerbo-topics-2026-09-13.json` and the captured controller payloads, plus scripted scenarios (generator running, fail-safe, sensor offline). That allows UI work off the RV LAN. The diesel heater's thirteen designed states (Warm-up, Hold, Manual Override, Fault Lockout and the retry before it, heater unreachable, manager stale, Away, Rationing, Disabled, clock unsynchronized, unreachable target, refused command) are scripted there too: most of them can't be produced on demand on the real RV, and every one has a designed treatment.
 
 ## 8. Phases
 
 | # | Phase | Deliverables | Done when |
 |---|---|---|---|
 | 0 | Fix-ups | Cerbo and controller fix-ups from §9 triaged. DHCP reservations for `.50`, `.190`, `.240`, `.241`. Heater firmware commits pushed. | Fix-ups triaged; every device at a fixed address |
-| 1 | UI design | Claude Design session from [claude-design-prompt.md](claude-design-prompt.md) | Overview + detail screens + control flows approved |
+| 1 | UI design | Claude Design session from [claude-design-prompt.md](claude-design-prompt.md) and [claude-design-prompt-diesel-heater.md](claude-design-prompt-diesel-heater.md) | **Done:** nine screens, every state and control flow, handed off in [design_handoff_rv_dashboard/](design_handoff_rv_dashboard/README.md) |
 | 2 | Backend skeleton + Victron (read-only) | Solution scaffold, `VictronSource`, `StateStore`, SignalR hub, JSON debug page, mock mode, tests over captured payloads | Live Victron values stream to a browser on the LAN |
-| 3 | Controllers (read-only) | `CirculateSource`, `TankHeatSource`, `FuelPumpSource`, `DieselHeaterSource`, health/staleness, sensor-name cross-reference | All five sources show live and correctly go stale/offline when unplugged |
+| 3 | Controllers (read-only) | `CirculateSource`, `TankHeatSource`, `FuelPumpSource`, `DieselHeaterSource` (status + config merge, recent-event buffer, startup backfill), health/staleness, sensor-name cross-reference | All five sources show live and correctly go stale/offline when unplugged |
 | 4 | UI build | React app implementing the approved design against `RvState` (mock and live) | Desktop layout (plus phone overview) working on live data |
-| 5 | Controls | Command service, generator/fuel-pump/diesel-heater/config endpoints, confirmations, audit log, fuel-pump run limit | Each control exercised on the real hardware; fail-safe guard tested |
+| 5 | Controls | Command service, generator/fuel-pump/diesel-heater/config endpoints, confirmations, audit log, fuel-pump run limit | Each control exercised on the real hardware; fail-safe guard tested; every heater setting and command answered by the manager, including a refusal and a lost result |
 | 6 | Deploy | `deploy.ps1` mirroring the diesel-heater one, systemd unit on `rv-server`, UI on port 80 | Reachable at `http://rv-server/`, and survives a reboot of the host and of each device |
-| 7 | History and alerts | SQLite sampler, 24 h/7 d charts, alert rules (low SOC, freezing temps while protection inactive, fail-safe tripped, source offline, inverter alarms, sensor low battery) | Charts and alerts visible in the UI |
+| 7 | History and alerts | SQLite sampler, 24 h/7 d charts, alert rules (low SOC, freezing temps while protection inactive, fail-safe tripped, source offline, inverter alarms, sensor low battery, Manual Override, Fault Lockout, Rationing, heater manager disabled, heater unreachable) | Charts and alerts visible in the UI |
+
+**Where it stands (2026-09-16).** Phase 1 is done: [design_handoff_rv_dashboard/](design_handoff_rv_dashboard/README.md) carries nine screens with every state and control flow, the Diesel heater screen among them. The heater manager is deployed on `rv-server` and running its first nights with control enabled, so phase 3 has something live to read. Nothing in `src/` exists yet; phase 2 is next. Before it, capture a live `status`, a `config` and a handful of `events` from `rv/diesel-heater` into `docs/reference/`, as the Cerbo snapshot was — mock mode and the parser tests both need them.
 
 ## 9. Fix-ups found on existing systems
 
@@ -280,6 +323,14 @@ These are independent of the dashboard, but several affect what it can show trut
 
 10. **Missing commands and fields.** Add a "circulate now" command, a pause/disable (winterized) switch, and a `nextCirculationAt` field.
 
+**diesel-heater manager**
+
+11. **Events aren't retained and carry no id or sequence.** A dashboard restart loses the recent-activity list, and a dropped event can't be told from a quiet night. rv-monitor backfills from the manager's database (§3); an `id` on each event, or a small retained "last N events" topic, would remove that coupling.
+12. **No query interface for its history.** A year of 1-minute samples is reachable only by opening its file. If the dashboard ever charts Warm-up outcomes or how the Heat Model has settled, an HTTP or MQTT query on the manager is the cleaner seam.
+13. **Heater Fault detection still rests on an assumption** about what the heater reports on a failed start (its PLAN §13, open question 1). Until that test is run at the heater, a failed start that leaves no fault code is read as a **Manual Override**, which pauses all protection until midnight. Both states should be worded as what was observed, not as a diagnosis.
+14. **Control is new.** It went live on 2026-09-15 and hasn't yet run a night the dashboard could watch. Expect real values the fakes never produced, and treat the first weeks of heater fields as unverified.
+15. **A Cerbo reboot can freeze the manager's Cabin reading** (its own Phase 1 review follow-up): only the 10-minute per-tag rule applies there today. rv-monitor reads the same Ruuvis directly, so a disagreement between `dieselHeater.cabin.temperatureF` and the Cerbo's Cabin sensor is worth surfacing rather than smoothing over.
+
 ## 10. Decisions and open questions
 
 **Decided (2026-09-13)**
@@ -291,9 +342,13 @@ These are independent of the dashboard, but several affect what it can show trut
 | Control access | No PIN; anyone on the LAN can use controls |
 | Tank heater sensor | Switching to instance 33 "Tanks" (in progress in tank-controller) |
 | Generator wiring | Shares AC-in 1 with shore through a transfer switch |
+| Diesel heater | The dashboard never commands the heater; everything goes through the manager's `config/set` and `command` (2026-09-16) |
+| Heater history | rv-monitor samples the heater section itself; the manager's database is opened read-only only to backfill recent events (2026-09-16) |
+| Times | Mountain Time throughout the UI, matching the manager's settings and the design (2026-09-16) |
 
 **Still open**
 1. **History:** are charts wanted in v1, or is phase 7 fine?
+2. **The manager's deeper history:** does the dashboard want Warm-up outcomes and the Heat Model's fit over time? If so, the manager should grow a query interface rather than rv-monitor reading its database file for more than an event backfill.
 
 ## Alternatives considered
 

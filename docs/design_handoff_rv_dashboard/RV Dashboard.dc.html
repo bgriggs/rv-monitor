@@ -1,0 +1,1825 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:oklch(0.155 0.008 250); --panel:oklch(0.205 0.009 250); --panel2:oklch(0.245 0.010 250);
+  --line:oklch(0.31 0.012 250); --ink:oklch(0.95 0.005 250); --ink2:oklch(0.745 0.010 250); --ink3:oklch(0.58 0.012 250);
+  --ok:oklch(0.80 0.105 175); --warn:oklch(0.83 0.135 78); --alarm:oklch(0.70 0.175 22); --stale:oklch(0.72 0.075 300);
+  --okq:oklch(0.30 0.045 175); --shadow:0 1px 0 oklch(1 0 0 / 0.04) inset;
+}
+[data-theme="light"]{
+  --bg:oklch(0.965 0.004 250); --panel:oklch(1 0 0); --panel2:oklch(0.955 0.005 250);
+  --line:oklch(0.88 0.008 250); --ink:oklch(0.24 0.010 250); --ink2:oklch(0.46 0.012 250); --ink3:oklch(0.60 0.012 250);
+  --ok:oklch(0.55 0.105 175); --warn:oklch(0.62 0.135 68); --alarm:oklch(0.55 0.185 25); --stale:oklch(0.50 0.090 300);
+  --okq:oklch(0.88 0.040 175); --shadow:0 1px 2px oklch(0.5 0.02 250 / 0.08);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Instrument Sans",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button{font:inherit;font-variant-numeric:tabular-nums;cursor:pointer}
+input{font:inherit;font-variant-numeric:tabular-nums}
+a{color:var(--ok);text-decoration:none}
+a:hover{color:var(--ink)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.25}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes flow{to{background-position:-28px 0}}
+@keyframes flowR{to{background-position:28px 0}}
+@keyframes flowD{to{background-position:0 28px}}
+@keyframes flowU{to{background-position:0 -28px}}
+.nobar::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+
+<div data-theme="{{ theme }}" style="min-height:100vh;background:var(--bg);color:var(--ink);display:flex;flex-direction:column">
+
+  <header style="height:54px;flex:none;display:flex;align-items:center;gap:18px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--panel)">
+    <div style="display:flex;align-items:baseline;gap:9px">
+      <span style="font-weight:700;letter-spacing:-0.01em;font-size:15px">Boondock</span>
+      <span style="font-size:11px;color:var(--ink3);text-transform:uppercase;letter-spacing:0.14em">RV systems</span>
+    </div>
+    <div style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink2)">{{ clock }}</div>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:6px">
+      <span style="font-size:11px;color:var(--ink3);text-transform:uppercase;letter-spacing:0.12em;margin-right:4px">State</span>
+      <sc-for list="{{ scenarios }}" as="sc" hint-placeholder-count="4">
+        <button onClick="{{ sc.pick }}" style="padding:6px 11px;border-radius:8px;border:1px solid {{ sc.bd }};background:{{ sc.bg }};color:{{ sc.fg }};font-size:12px;font-weight:500" style-hover="border-color:var(--ink3)">{{ sc.label }}</button>
+      </sc-for>
+    </div>
+    <button onClick="{{ toggleTheme }}" style="padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink2);font-size:12px" style-hover="color:var(--ink)">{{ themeLabel }}</button>
+  </header>
+
+  <sc-if value="{{ hasAlerts }}" hint-placeholder-val="{{ true }}">
+    <div style="flex:none;display:flex;gap:8px;align-items:center;padding:8px 18px;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto">
+      <sc-for list="{{ alerts }}" as="a" hint-placeholder-count="3">
+        <div style="display:flex;align-items:center;gap:9px;flex:none;padding:6px 12px 6px 10px;border-radius:999px;border:1px solid {{ a.bd }};background:{{ a.bg }}">
+          <span style="width:7px;height:7px;border-radius:50%;background:{{ a.c }};animation:{{ a.anim }}"></span>
+          <span style="font-size:12.5px;font-weight:600;color:{{ a.c }};white-space:nowrap">{{ a.label }}</span>
+          <span style="font-size:12.5px;color:var(--ink2);white-space:nowrap">{{ a.detail }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <div style="flex:1;display:flex;min-height:0">
+    <nav style="flex:none;width:178px;border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:3px;background:var(--panel)">
+      <sc-for list="{{ nav }}" as="it" hint-placeholder-count="8">
+        <button onClick="{{ it.go }}" style="display:flex;align-items:center;gap:10px;text-align:left;padding:9px 11px;border-radius:9px;border:1px solid {{ it.bd }};background:{{ it.bg }};color:{{ it.fg }};font-size:13.5px;font-weight:{{ it.fw }}" style-hover="color:var(--ink)">
+          <span style="width:6px;height:6px;border-radius:50%;background:{{ it.dot }};flex:none"></span>
+          <span style="flex:1;min-width:0">{{ it.label }}</span>
+        </button>
+      </sc-for>
+      <div style="flex:1"></div>
+      <div style="padding:10px 11px;border-top:1px solid var(--line);font-size:11.5px;color:var(--ink3);line-height:1.5">Local network only.<br />No login — controls confirm.</div>
+    </nav>
+
+    <main style="flex:1;min-width:0;overflow:auto;padding:16px">
+
+      <!-- ===================== OVERVIEW (desktop) ===================== -->
+      <sc-if value="{{ isOverview }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-direction:column;gap:14px;max-width:1760px">
+          <div class="nobar" ref="{{ tempStripRef }}" data-strip="1" onMouseDown="{{ tempDragStart }}" style="display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow-x:auto;position:sticky;left:0;width:100%;max-width:100%;scrollbar-width:none;-ms-overflow-style:none;cursor:{{ tempCursor }};user-select:none">
+            <span style="flex:none;font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;margin-right:2px">Temps</span>
+            <sc-for list="{{ sensors }}" as="s" hint-placeholder-count="8">
+              <div style="display:flex;align-items:center;gap:9px;flex:none;padding:6px 12px 6px 10px;border-radius:999px;border:1px solid {{ s.bd }};background:{{ s.pillBg }}">
+                <span style="width:7px;height:7px;border-radius:50%;background:{{ s.dot }}"></span>
+                <span style="font-size:12.5px;color:var(--ink2);white-space:nowrap">{{ s.name }}</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:12.5px;font-weight:500;color:{{ s.color }};white-space:nowrap">{{ s.pillTemp }}</span>
+              </div>
+            </sc-for>
+            <button onClick="{{ goTemps }}" style="flex:none;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:12.5px;white-space:nowrap" style-hover="color:var(--ink)">All sensors</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="flex:none;font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;margin-right:2px">Sources</span>
+            <sc-for list="{{ sources }}" as="s" hint-placeholder-count="5">
+              <div style="display:flex;align-items:center;gap:9px;flex:none;padding:6px 12px 6px 10px;border-radius:999px;border:1px solid {{ s.bd }};background:{{ s.pillBg }}">
+                <span style="width:7px;height:7px;border-radius:50%;background:{{ s.color }};animation:{{ s.anim }}"></span>
+                <span style="font-size:12.5px;color:var(--ink2);white-space:nowrap">{{ s.name }}</span>
+                <span style="font-size:12.5px;font-weight:500;color:{{ s.color }};white-space:nowrap">{{ s.status }}</span>
+              </div>
+            </sc-for>
+            <button onClick="{{ goHealth }}" style="flex:none;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:12.5px;white-space:nowrap" style-hover="color:var(--ink)">System health</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(12,1fr);grid-auto-rows:minmax(0,auto);gap:14px;min-width:1380px">
+
+
+          <section style="grid-column:span 7;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Power flow</span>
+              <span style="font-size:12px;color:var(--ink2)">Inverter · {{ inv.state }}</span>
+            </div>
+            <div style="flex:1;display:grid;grid-template-columns:minmax(0,1fr) 30px minmax(0,1fr) 30px minmax(0,1fr);grid-template-rows:auto 26px auto;align-items:stretch;gap:0">
+
+              <!-- row 1: input source -> inverter -> AC loads -->
+              <div style="grid-column:1;grid-row:1;border:1px solid {{ flow.srcBd }};background:{{ flow.srcBg }};border-radius:11px;padding:10px 11px;min-width:0">
+                <div style="font-size:11px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ inp.source }}</div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ flow.srcFg }};line-height:1.2">{{ inp.total }}<span style="font-size:12px;color:var(--ink3)"> W</span></div>
+                <div style="font-size:11.5px;color:var(--ink3);margin-top:2px">{{ inp.hz }} Hz · limit {{ inp.limit }} A</div>
+              </div>
+              <div style="grid-column:2;grid-row:1;display:flex;align-items:center">
+                <div style="width:100%;height:2px;background:repeating-linear-gradient(90deg,{{ flow.inLine }} 0 8px,transparent 8px 14px);background-size:14px 2px;animation:{{ flow.inAnim }}"></div>
+              </div>
+              <div style="grid-column:3;grid-row:1;border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:11px;text-align:center;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px">
+                <div style="font-size:11px;color:var(--ink3)">MultiPlus-II 3000 VA</div>
+                <div style="font-size:17px;font-weight:600;color:{{ inv.color }}">{{ inv.state }}</div>
+                <div style="font-size:11.5px;color:var(--ink3)">Mode: {{ inv.mode }}</div>
+              </div>
+              <div style="grid-column:4;grid-row:1;display:flex;align-items:center">
+                <div style="width:100%;height:2px;background:repeating-linear-gradient(90deg,{{ flow.outLine }} 0 8px,transparent 8px 14px);background-size:14px 2px;animation:{{ flow.outAnim }}"></div>
+              </div>
+              <div style="grid-column:5;grid-row:1;border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:10px 11px;min-width:0">
+                <div style="font-size:11px;color:var(--ink3)">AC loads</div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ el.ink }};line-height:1.2">{{ ac.total }}<span style="font-size:12px;color:var(--ink3)"> W</span></div>
+                <div style="font-size:11.5px;color:var(--ink3);margin-top:2px">L1 {{ ac.l1w }} W · L2 {{ ac.l2w }} W</div>
+                <sc-if value="{{ ac.l2Unpowered }}" hint-placeholder-val="{{ false }}">
+                  <div style="margin-top:5px;font-size:11.5px;font-weight:600;color:var(--warn)">L2 unpowered</div>
+                </sc-if>
+              </div>
+
+              <!-- row 2: vertical from inverter down to the bus -->
+              <div style="grid-column:1;grid-row:2"></div>
+              <div style="grid-column:2;grid-row:2"></div>
+              <div style="grid-column:3;grid-row:2;position:relative">
+                <div style="position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:repeating-linear-gradient(180deg,{{ flow.busLine }} 0 8px,transparent 8px 14px);background-size:2px 14px;animation:{{ flow.busAnim }}"></div>
+              </div>
+              <div style="grid-column:4;grid-row:2"></div>
+              <div style="grid-column:5;grid-row:2"></div>
+
+              <!-- row 3: battery — bus — PV charger on one axis, DC system hanging off the bus -->
+              <div style="grid-column:1;grid-row:3;border:1px solid {{ flow.battBd }};background:{{ flow.battBg }};border-radius:11px;padding:10px 11px;min-width:0">
+                <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
+                  <span style="font-size:11px;color:var(--ink3);white-space:nowrap">Battery {{ b.flowDir }}</span>
+                  <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:{{ b.stateColor }}">{{ b.soc }}%</span>
+                </div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ flow.battFg }};line-height:1.2">{{ b.w }}<span style="font-size:12px;color:var(--ink3)"> W</span></div>
+                <div style="font-size:11.5px;color:var(--ink3);margin-top:2px">{{ b.v }} V · {{ b.a }} A</div>
+              </div>
+              <div style="grid-column:2;grid-row:3;display:flex;align-items:center">
+                <div style="width:100%;height:2px;background:repeating-linear-gradient(90deg,{{ flow.battLine }} 0 8px,transparent 8px 14px);background-size:14px 2px;animation:{{ flow.battAnim }}"></div>
+              </div>
+              <div style="grid-column:3;grid-row:3;position:relative;min-width:0">
+                <div style="position:absolute;top:0;height:50%;left:50%;width:2px;margin-left:-1px;background:repeating-linear-gradient(180deg,{{ flow.busLine }} 0 8px,transparent 8px 14px);background-size:2px 14px;animation:{{ flow.busAnim }}"></div>
+                <div style="position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:repeating-linear-gradient(90deg,{{ flow.pvLine }} 0 8px,transparent 8px 14px);background-size:14px 2px;animation:{{ flow.pvAnim }}"></div>
+                <div style="position:absolute;top:50%;left:50%;width:7px;height:7px;margin:-4px 0 0 -3.5px;border-radius:50%;background:{{ flow.busLine }}"></div>
+                <div style="position:absolute;top:50%;margin-top:3px;height:13px;left:50%;width:2px;margin-left:-1px;background:repeating-linear-gradient(180deg,{{ flow.dcLine }} 0 8px,transparent 8px 14px);background-size:2px 14px;animation:{{ flow.dcAnim }}"></div>
+                <div style="position:absolute;top:50%;margin-top:16px;left:0;right:0;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:5px 9px;display:flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap;overflow:hidden">
+                  <span style="font-size:11px;color:var(--ink3)">DC system</span>
+                  <span style="font-family:'JetBrains Mono',monospace;font-size:14px;color:{{ el.ink }}">{{ dc.w }} W</span>
+                  <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--ink3)">{{ dc.a }} A</span>
+                </div>
+              </div>
+              <div style="grid-column:4;grid-row:3;display:flex;align-items:center">
+                <div style="width:100%;height:2px;background:repeating-linear-gradient(90deg,{{ flow.pvLine }} 0 8px,transparent 8px 14px);background-size:14px 2px;animation:{{ flow.pvAnim }}"></div>
+              </div>
+              <div style="grid-column:5;grid-row:3;border:1px solid {{ flow.solBd }};background:{{ flow.solBg }};border-radius:11px;padding:10px 11px;min-width:0">
+                <div style="font-size:11px;color:var(--ink3)">PV charger</div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ flow.solFg }};line-height:1.2">{{ sol.total }}<span style="font-size:12px;color:var(--ink3)"> W</span></div>
+                <sc-for list="{{ sol.banks }}" as="k" hint-placeholder-count="2">
+                  <div style="display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ink3);margin-top:2px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ k.name }}</span><span style="font-family:'JetBrains Mono',monospace;flex:none">{{ k.pv }} W</span></div>
+                </sc-for>
+              </div>
+            </div>
+          </section>
+
+          <section style="grid-column:1 / span 5;min-width:0;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Diesel heater</span>
+              <button onClick="{{ goHeater }}" style="padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:11.5px" style-hover="color:var(--ink)">Manager</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px">
+              <span style="width:9px;height:9px;border-radius:50%;background:{{ ht.color }};flex:none;animation:{{ ht.anim }}"></span>
+              <span style="font-size:23px;font-weight:600;letter-spacing:-0.01em;color:{{ ht.color }};white-space:nowrap">{{ ht.activity }}</span>
+              <span style="font-size:11.5px;color:var(--ink3);white-space:nowrap">{{ ht.since }}</span>
+            </div>
+            <div style="display:flex;gap:14px;align-items:flex-end">
+              <div style="flex:1;min-width:0">
+                <div style="font-size:11px;color:var(--ink3)">Cabin</div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:38px;color:{{ ht.cabinColor }};line-height:1.05">{{ ht.cabin }}<span style="font-size:14px;color:var(--ink3)"> °F</span></div>
+                <div style="font-size:11.5px;color:var(--ink3);margin-top:3px">{{ ht.cabinSrc }}</div>
+              </div>
+              <div style="flex:none;display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+                <span style="font-size:13px;font-weight:600;color:{{ ht.runColor }};white-space:nowrap">{{ ht.running }}</span>
+                <div style="display:flex;gap:3px">
+                  <sc-for list="{{ ht.steps }}" as="s" hint-placeholder-count="4">
+                    <span style="width:11px;height:16px;border-radius:3px;border:1px solid {{ s.bd }};background:{{ s.bg }}"></span>
+                  </sc-for>
+                </div>
+                <span style="font-size:11.5px;color:var(--ink3);white-space:nowrap">{{ ht.level }}</span>
+              </div>
+            </div>
+            <div style="border-top:1px solid var(--line);padding-top:11px;font-size:12.5px;color:var(--ink2);line-height:1.5">{{ ht.next }}</div>
+
+            <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+              <button onClick="{{ hToggle }}" disabled="{{ ht.disabled }}" style="flex:none;min-height:38px;padding:9px 14px;border-radius:10px;border:1px solid {{ hToggleBd }};background:{{ hToggleBg }};color:{{ hToggleFg }};font-size:13.5px;font-weight:600;white-space:nowrap;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">{{ hToggleLabel }}</button>
+              <div style="display:flex;align-items:center;gap:7px">
+                <span style="font-size:11.5px;color:var(--ink3);white-space:nowrap">Heat Level</span>
+                <div style="display:flex;gap:4px">
+                  <sc-for list="{{ hLevels }}" as="lv" hint-placeholder-count="4">
+                    <button onClick="{{ lv.pick }}" disabled="{{ ht.disabled }}" style="width:38px;min-height:38px;border-radius:9px;border:1px solid {{ lv.bd }};background:{{ lv.bg }};color:{{ lv.fg }};font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:500;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">{{ lv.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+              <button onClick="{{ hWarmupToggle }}" disabled="{{ ht.disabled }}" style="flex:none;min-height:38px;padding:9px 13px;border-radius:10px;border:1px solid {{ hWarmupBd }};background:{{ hWarmupBg }};color:{{ hWarmupFg }};font-size:13px;font-weight:600;white-space:nowrap;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">{{ hWarmupLabel }}</button>
+              <span style="font-size:11.5px;color:var(--ink3);white-space:nowrap">at</span>
+              <sc-if value="{{ hWakeNotEditing }}" hint-placeholder-val="{{ true }}">
+                <button onClick="{{ hWakeStart }}" disabled="{{ ht.disabled }}" style="min-height:38px;padding:8px 13px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-family:'JetBrains Mono',monospace;font-size:15px;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">{{ hWakeValue }}</button>
+              </sc-if>
+              <sc-if value="{{ hWakeEditing }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;align-items:center;gap:7px">
+                  <input type="text" value="{{ hWakeValue }}" onChange="{{ hWakeSet }}" placeholder="07:30" style="width:84px;min-height:38px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-family:'JetBrains Mono',monospace;font-size:15px;text-align:center" />
+                  <button onClick="{{ hWakeSave }}" style="min-height:38px;padding:8px 13px;border-radius:9px;border:1px solid var(--ok);background:color-mix(in oklab, var(--ok) 16%, var(--panel));color:var(--ok);font-size:13px;font-weight:600" style-hover="background:color-mix(in oklab, var(--ok) 26%, var(--panel))">Save…</button>
+                  <button onClick="{{ hWakeCancel }}" style="min-height:38px;padding:8px 11px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13px" style-hover="color:var(--ink)">Cancel</button>
+                </div>
+              </sc-if>
+            </div>
+
+            <sc-if value="{{ ht.stale }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:8px 10px;border-radius:9px;border:1px dashed var(--stale);color:var(--stale);font-size:12px;font-weight:600;line-height:1.45">{{ ht.staleBanner }}</div>
+            </sc-if>
+          </section>
+
+          <section style="grid-column:span 2;min-width:0;width:250px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:11px;box-shadow:var(--shadow)">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Diesel heater fuel</span>
+              <button onClick="{{ goFuel }}" style="padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:11.5px" style-hover="color:var(--ink)">Controls</button>
+            </div>
+            <div style="display:flex;gap:14px;align-items:center;flex:1">
+              <div style="flex:none;width:46px;height:118px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);position:relative;overflow:hidden">
+                <div style="position:absolute;left:0;right:0;bottom:0;height:{{ fu.bar }};background:{{ fu.color }};opacity:0.85"></div>
+              </div>
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;align-items:flex-end;gap:4px;line-height:1">
+                  <span style="font-family:'JetBrains Mono',monospace;font-size:40px;color:{{ fu.ink }}">{{ fu.level }}</span><span style="font-size:16px;color:var(--ink3)">%</span>
+                </div>
+                <div style="font-size:14px;font-weight:600;color:{{ fu.color }};margin-top:7px">{{ fu.state }}</div>
+                <div style="font-size:12px;color:var(--ink2);margin-top:4px;line-height:1.45">{{ fu.desc }}</div>
+              </div>
+            </div>
+            <sc-if value="{{ fu.failsafe }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:9px 11px;border-radius:10px;border:1px solid var(--alarm);background:color-mix(in oklab, var(--alarm) 14%, var(--panel));font-size:12px;color:var(--alarm);font-weight:600;line-height:1.45">Fail-safe tripped — power-cycle the controller. Pump controls disabled.</div>
+            </sc-if>
+          </section>
+
+
+          <section style="grid-column:1 / span 5;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Freeze protection</span>
+              <button onClick="{{ goFreeze }}" style="padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:11.5px" style-hover="color:var(--ink)">Settings</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:11px;flex:1">
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:11px">
+                <div style="font-size:11px;color:var(--ink3)">Outside</div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:33px;color:{{ cir.tempColor }};line-height:1.1">{{ cir.temp }}<span style="font-size:14px;color:var(--ink3)">°F</span></div>
+                <div style="font-size:11.5px;color:var(--ink3);margin-top:4px">read {{ cir.lastRead }}</div>
+              </div>
+              <div style="border:1px solid {{ cir.stageBd }};background:{{ cir.stageBg }};border-radius:11px;padding:11px;display:flex;flex-direction:column">
+                <div style="font-size:11px;color:var(--ink3)">Water circulation</div>
+                <div style="font-size:17px;font-weight:600;color:{{ cir.stageColor }};margin-top:3px">{{ cir.stage }}</div>
+                <div style="font-size:11.5px;color:var(--ink2);margin-top:5px;line-height:1.45">{{ cir.sub }}</div>
+                <div style="flex:1"></div>
+                <div style="font-size:11.5px;color:var(--ink3)">Valve {{ cir.valve }}</div>
+              </div>
+              <div style="border:1px solid {{ th.bd }};background:{{ th.bg }};border-radius:11px;padding:11px;display:flex;flex-direction:column">
+                <div style="font-size:11px;color:var(--ink3)">Tank heaters</div>
+                <div style="font-size:17px;font-weight:600;color:{{ th.color }};margin-top:3px">{{ th.state }}</div>
+                <div style="font-size:11.5px;color:var(--ink2);margin-top:5px;line-height:1.45">Tanks {{ th.temp }}°F · on at or below {{ th.onAt }}°F</div>
+                <div style="flex:1"></div>
+                <div style="font-size:11.5px;color:var(--ink3)">changed {{ th.changed }}</div>
+              </div>
+            </div>
+          </section>
+
+          <section style="grid-column:1 / span 3;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:11px;box-shadow:var(--shadow)">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Generator</span>
+              <span style="font-size:12px;color:var(--ink3)">{{ g.total }} h total</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:9px">
+              <span style="width:9px;height:9px;border-radius:50%;background:{{ g.color }};animation:{{ g.anim }}"></span>
+              <span style="font-size:23px;font-weight:600;letter-spacing:-0.01em;color:{{ g.color }}">{{ g.state }}</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--ink2);line-height:1.5">{{ g.because }}</div>
+            <sc-if value="{{ g.showTimer }}" hint-placeholder-val="{{ false }}">
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:10px 11px;display:flex;align-items:baseline;justify-content:space-between">
+                <span style="font-size:11.5px;color:var(--ink3)">Timer remaining</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:22px;color:var(--ink)">{{ g.timer }}</span>
+              </div>
+            </sc-if>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;color:var(--ink2)">
+              <div>Run time<div style="font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ el.ink }}">{{ g.run }}</div></div>
+              <div>Today<div style="font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ el.ink }}">{{ g.today }}</div></div>
+            </div>
+            <div style="flex:1"></div>
+            <div style="display:flex;gap:8px">
+              <sc-if value="{{ g.canStart }}" hint-placeholder-val="{{ true }}">
+                <button onClick="{{ openStart }}" disabled="{{ el.disabled }}" style="flex:1;padding:11px;border-radius:10px;border:1px solid var(--ok);background:color-mix(in oklab, var(--ok) 16%, var(--panel));color:var(--ok);font-size:13.5px;font-weight:600;opacity:{{ el.ctlOpacity }}" style-hover="background:color-mix(in oklab, var(--ok) 26%, var(--panel))">Start generator…</button>
+              </sc-if>
+              <sc-if value="{{ g.canStop }}" hint-placeholder-val="{{ false }}">
+                <button onClick="{{ openStop }}" disabled="{{ el.disabled }}" style="flex:1;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:13.5px;font-weight:600;opacity:{{ el.ctlOpacity }}" style-hover="border-color:var(--ink3)">Stop generator…</button>
+              </sc-if>
+              <button onClick="{{ goGen }}" style="flex:none;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13.5px" style-hover="color:var(--ink)">Details</button>
+            </div>
+          </section>
+
+
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ===================== PHONE ===================== -->
+      <sc-if value="{{ isPhone }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap">
+          <div style="width:390px;height:844px;flex:none;border:1px solid var(--line);border-radius:30px;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow)">
+            <div style="flex:none;height:38px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:12px;color:var(--ink2);font-family:'JetBrains Mono',monospace">{{ clock }}<span style="color:var(--ink3)">Boondock</span></div>
+            <div style="flex:1;overflow:auto;padding:0 14px 18px;display:flex;flex-direction:column;gap:11px">
+              <sc-for list="{{ alerts }}" as="a" hint-placeholder-count="2">
+                <div style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:11px;border:1px solid {{ a.bd }};background:{{ a.bg }}">
+                  <span style="width:7px;height:7px;border-radius:50%;background:{{ a.c }};flex:none"></span>
+                  <span style="font-size:13px;font-weight:600;color:{{ a.c }};white-space:nowrap">{{ a.label }}</span>
+                  <span style="font-size:12.5px;color:var(--ink2);white-space:nowrap">{{ a.detail }}</span>
+                </div>
+              </sc-for>
+              <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:11px;text-transform:uppercase;letter-spacing:0.13em;color:var(--ink3);white-space:nowrap">Battery</span><span style="font-size:12px;font-weight:600;color:{{ b.stateColor }};white-space:nowrap">{{ b.state }}</span></div>
+                <div style="display:flex;align-items:flex-end;gap:5px;line-height:0.9;margin-top:6px"><span style="font-family:'JetBrains Mono',monospace;font-size:58px;color:{{ b.ink }}">{{ b.soc }}</span><span style="font-size:21px;color:var(--ink3)">%</span></div>
+                <div style="height:7px;border-radius:999px;background:var(--panel2);margin-top:10px;overflow:hidden"><div style="height:100%;width:{{ b.bar }};background:{{ b.stateColor }}"></div></div>
+                <div style="display:flex;justify-content:space-between;margin-top:10px;font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ b.ink }}"><span>{{ b.v }} V</span><span>{{ b.a }} A</span><span>{{ b.w }} W</span></div>
+              </div>
+              <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px">
+                <span style="width:9px;height:9px;border-radius:50%;background:{{ g.color }};flex:none;animation:{{ g.anim }}"></span>
+                <div style="flex:1;min-width:0"><div style="font-size:16px;font-weight:600;color:{{ g.color }}">Generator {{ g.stateLower }}</div><div style="font-size:12px;color:var(--ink2);margin-top:2px">{{ g.because }}</div></div>
+                <button onClick="{{ goGen }}" style="flex:none;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:13px;min-height:44px">Open</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
+                <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:13px"><div style="font-size:11px;color:var(--ink3)">Solar</div><div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ el.ink }}">{{ sol.total }}<span style="font-size:12px;color:var(--ink3)"> W</span></div></div>
+                <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:13px"><div style="font-size:11px;color:var(--ink3)">{{ inp.source }}</div><div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ el.ink }}">{{ inp.total }}<span style="font-size:12px;color:var(--ink3)"> W</span></div></div>
+                <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:13px"><div style="font-size:11px;color:var(--ink3)">AC loads</div><div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ el.ink }}">{{ ac.total }}<span style="font-size:12px;color:var(--ink3)"> W</span></div></div>
+                <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:13px"><div style="font-size:11px;color:var(--ink3)">DC loads</div><div style="font-family:'JetBrains Mono',monospace;font-size:26px;color:{{ el.ink }}">{{ dc.w }}<span style="font-size:12px;color:var(--ink3)"> W</span></div></div>
+              </div>
+              <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:9px">
+                <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.13em;color:var(--ink3);white-space:nowrap">Freeze protection</div>
+                <div style="display:flex;justify-content:space-between;font-size:13.5px"><span style="color:var(--ink2)">Outside</span><span style="font-family:'JetBrains Mono',monospace;color:{{ cir.tempColor }}">{{ cir.temp }} °F</span></div>
+                <div style="display:flex;justify-content:space-between;font-size:13.5px"><span style="color:var(--ink2)">Circulation</span><span style="color:{{ cir.stageColor }};font-weight:600;white-space:nowrap">{{ cir.stage }}</span></div>
+                <div style="display:flex;justify-content:space-between;font-size:13.5px"><span style="color:var(--ink2)">Tank heaters</span><span style="color:{{ th.color }};font-weight:600;white-space:nowrap">{{ th.state }}</span></div>
+                <div style="display:flex;justify-content:space-between;font-size:13.5px"><span style="color:var(--ink2)">Aux fuel</span><span style="font-family:'JetBrains Mono',monospace;color:{{ fu.ink }}">{{ fu.level }} %</span></div>
+              </div>
+              <div style="border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+                <sc-for list="{{ keyTemps }}" as="s" hint-placeholder-count="3">
+                  <div><div style="font-size:11px;color:var(--ink3)">{{ s.name }}</div><div style="font-family:'JetBrains Mono',monospace;font-size:22px;color:{{ s.color }}">{{ s.temp }}°</div></div>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+          <div style="max-width:320px;font-size:13px;color:var(--ink2);line-height:1.6;padding-top:6px">
+            <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);margin-bottom:8px">390 × 844</div>
+            Same priorities, stacked: alerts, battery, generator with its entry point, the four power numbers, freeze protection summary, key temperatures. Controls on the phone are 44 px minimum and use the same confirm flows.
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ===================== POWER ===================== -->
+      <sc-if value="{{ isPower }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:14px;max-width:1760px;min-width:1380px">
+          <section style="grid-column:span 4;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Battery</span>
+            <div style="display:flex;align-items:flex-end;gap:6px;line-height:0.9"><span style="font-family:'JetBrains Mono',monospace;font-size:56px;color:{{ b.ink }}">{{ b.soc }}</span><span style="font-size:21px;color:var(--ink3)">%</span><span style="font-size:13px;font-weight:600;color:{{ b.stateColor }};margin-left:8px;margin-bottom:6px">{{ b.state }}</span></div>
+            <sc-for list="{{ b.rows }}" as="r" hint-placeholder-count="6">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-top:1px solid var(--line)"><span style="font-size:13px;color:var(--ink2)">{{ r.k }}</span><span style="font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ r.color }}">{{ r.v }}</span></div>
+            </sc-for>
+          </section>
+
+          <section style="grid-column:span 5;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Solar</span><span style="font-family:'JetBrains Mono',monospace;font-size:17px;color:{{ el.ink }}">{{ sol.total }} W total</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <sc-for list="{{ sol.banks }}" as="k" hint-placeholder-count="2">
+                <div style="border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:12px;display:flex;flex-direction:column;gap:7px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:13px;font-weight:600">{{ k.name }}</span><span style="font-size:11.5px;padding:2px 8px;border-radius:999px;white-space:nowrap;border:1px solid {{ k.bd }};color:{{ k.color }}">{{ k.stage }}</span></div>
+                  <div style="font-family:'JetBrains Mono',monospace;font-size:28px;color:{{ el.ink }}">{{ k.pv }}<span style="font-size:12px;color:var(--ink3)"> W</span></div>
+                  <div style="font-size:12px;color:var(--ink2);line-height:1.6">{{ k.volts }} V panel · {{ k.amps }} A out<br />Today {{ k.yield }} kWh · max {{ k.max }} W</div>
+                </div>
+              </sc-for>
+            </div>
+            <div style="border-top:1px solid var(--line);padding-top:11px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:13px;color:var(--ink2)">DC system loads</span><span style="font-family:'JetBrains Mono',monospace;font-size:17px;color:{{ el.ink }}">{{ dc.w }} W · {{ dc.a }} A</span></div>
+          </section>
+
+          <section style="grid-column:span 3;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:11px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Inverter / charger</span>
+            <div style="font-size:20px;font-weight:600;color:{{ inv.color }}">{{ inv.state }}</div>
+            <div style="font-size:12.5px;color:var(--ink2)">Mode: {{ inv.mode }} · MultiPlus-II 3000 VA</div>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:2px">
+              <sc-for list="{{ inv.alarms }}" as="a" hint-placeholder-count="4">
+                <div style="display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;border:1px solid {{ a.bd }};background:{{ a.bg }}">
+                  <span style="width:6px;height:6px;border-radius:50%;background:{{ a.color }};flex:none"></span>
+                  <span style="flex:1;font-size:12.5px;color:var(--ink)">{{ a.name }}</span>
+                  <span style="font-size:12px;color:{{ a.color }};font-weight:600">{{ a.status }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+
+          <section style="grid-column:span 7;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">AC loads · split phase 120 V</span>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:12px">
+                <div style="display:flex;justify-content:space-between"><span style="font-size:13px;font-weight:600">L1</span><span style="font-size:11.5px;color:var(--ok)">Inverter backed</span></div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:30px;color:{{ el.ink }};margin-top:4px">{{ ac.l1w }}<span style="font-size:12px;color:var(--ink3)"> W</span></div>
+                <div style="font-size:12px;color:var(--ink2);margin-top:3px">{{ ac.l1v }} V · {{ ac.l1a }} A</div>
+              </div>
+              <div style="border:1px solid {{ ac.l2bd }};background:{{ ac.l2bg }};border-radius:11px;padding:12px">
+                <div style="display:flex;justify-content:space-between"><span style="font-size:13px;font-weight:600">L2</span><span style="font-size:11.5px;color:{{ ac.l2color }}">{{ ac.l2note }}</span></div>
+                <div style="font-family:'JetBrains Mono',monospace;font-size:30px;color:{{ ac.l2ink }};margin-top:4px">{{ ac.l2w }}<span style="font-size:12px;color:var(--ink3)"> W</span></div>
+                <div style="font-size:12px;color:var(--ink2);margin-top:3px">{{ ac.l2v }} V · {{ ac.l2a }} A</div>
+              </div>
+            </div>
+            <div style="font-size:12.5px;color:var(--ink2);line-height:1.5;border-top:1px solid var(--line);padding-top:11px">Only L1 is backed by the inverter. L2 has power only while shore or the generator is connected.</div>
+          </section>
+
+          <section style="grid-column:span 5;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:11px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Shore / generator input</span><span style="font-size:12px;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid {{ inp.bd }};color:{{ inp.color }}">{{ inp.badge }}</span></div>
+            <div style="font-size:20px;font-weight:600;color:{{ inp.color }}">{{ inp.source }}</div>
+            <sc-for list="{{ inp.rows }}" as="r" hint-placeholder-count="5">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)"><span style="font-size:13px;color:var(--ink2)">{{ r.k }}</span><span style="font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ el.ink }}">{{ r.v }}</span></div>
+            </sc-for>
+            <div style="font-size:12px;color:var(--ink3);line-height:1.5">Shore and generator share one input through the transfer switch, so only one can be the source.</div>
+          </section>
+        </div>
+      </sc-if>
+
+      <!-- ===================== GENERATOR ===================== -->
+      <sc-if value="{{ isGen }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:14px;max-width:1760px;min-width:1380px">
+          <section style="grid-column:span 5;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Generator</span>
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;min-width:0;margin-left:10px">
+                <span style="font-size:11px;color:var(--ink3);white-space:nowrap">preview</span>
+                <sc-for list="{{ g.previews }}" as="p" hint-placeholder-count="5">
+                  <button onClick="{{ p.pick }}" style="padding:3px 8px;border-radius:7px;border:1px solid {{ p.bd }};background:{{ p.bg }};color:{{ p.fg }};font-size:11px" style-hover="color:var(--ink)">{{ p.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:11px">
+              <span style="width:12px;height:12px;border-radius:50%;background:{{ g.color }};animation:{{ g.anim }}"></span>
+              <span style="font-size:38px;font-weight:600;letter-spacing:-0.02em;color:{{ g.color }};line-height:1">{{ g.state }}</span>
+            </div>
+            <div style="font-size:13.5px;color:var(--ink2);line-height:1.55">{{ g.because }}</div>
+            <sc-if value="{{ g.isError }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:12px;border-radius:11px;border:1px solid var(--alarm);background:color-mix(in oklab, var(--alarm) 14%, var(--panel));display:flex;flex-direction:column;gap:5px">
+                <span style="font-size:13.5px;font-weight:600;color:var(--alarm)">Start failed — generator reported an error</span>
+                <span style="font-size:12.5px;color:var(--ink2);line-height:1.5">The Victron system tried to start at 1:11 AM and gave up after three attempts. Check fuel and the generator's own panel, then clear the error there before retrying.</span>
+              </div>
+            </sc-if>
+            <sc-if value="{{ g.showTimer }}" hint-placeholder-val="{{ false }}">
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <span style="font-size:12.5px;color:var(--ink2)">Stops automatically in</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:30px;color:var(--ink)">{{ g.timer }}</span>
+              </div>
+            </sc-if>
+            <sc-if value="{{ g.autoRunning }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:11px;border-radius:11px;border:1px solid var(--warn);background:color-mix(in oklab, var(--warn) 12%, var(--panel));font-size:12.5px;color:var(--ink);line-height:1.55"><b style="color:var(--warn)">Started by auto-start.</b> Stopping now may not hold: while the battery is below {{ g.stopSoc }} % the system can start it again. Disable auto-start first if you want it to stay off.</div>
+            </sc-if>
+            <div style="flex:1"></div>
+            <div style="display:flex;gap:10px">
+              <sc-if value="{{ g.canStart }}" hint-placeholder-val="{{ true }}">
+                <button onClick="{{ openStart }}" disabled="{{ el.disabled }}" style="flex:1;padding:14px;border-radius:11px;border:1px solid var(--ok);background:color-mix(in oklab, var(--ok) 16%, var(--panel));color:var(--ok);font-size:14.5px;font-weight:600;opacity:{{ el.ctlOpacity }}" style-hover="background:color-mix(in oklab, var(--ok) 26%, var(--panel))">Start…</button>
+              </sc-if>
+              <sc-if value="{{ g.canStop }}" hint-placeholder-val="{{ false }}">
+                <button onClick="{{ openStop }}" disabled="{{ el.disabled }}" style="flex:1;padding:14px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:14.5px;font-weight:600;opacity:{{ el.ctlOpacity }}" style-hover="border-color:var(--ink3)">Stop…</button>
+              </sc-if>
+            </div>
+            <sc-if value="{{ el.stale }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:9px 11px;border-radius:9px;border:1px dashed var(--stale);color:var(--stale);font-size:12px;font-weight:600">{{ el.banner }} — controls disabled</div>
+            </sc-if>
+          </section>
+
+          <section style="grid-column:span 4;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">History</span>
+            <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="5">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)"><span style="font-size:13px;color:var(--ink2)">{{ r.k }}</span><span style="font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ el.ink }}">{{ r.v }}</span></div>
+            </sc-for>
+          </section>
+
+          <section style="grid-column:span 3;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:11px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Auto-start</span>
+            <div style="display:flex;align-items:center;gap:9px"><span style="width:8px;height:8px;border-radius:50%;background:var(--ok)"></span><span style="font-size:16px;font-weight:600;color:var(--ok)">Enabled</span></div>
+            <div style="font-size:13px;color:var(--ink2);line-height:1.6">Starts at {{ g.startSoc }} % state of charge, stops at {{ g.stopSoc }} %.</div>
+            <div style="display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:13px"><span style="color:var(--ink2)">Quiet hours</span><span style="color:{{ g.quietColor }};font-weight:600">{{ g.quiet }}</span></div>
+          </section>
+        </div>
+      </sc-if>
+
+      <!-- ===================== TEMPERATURES ===================== -->
+      <sc-if value="{{ isTemps }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;max-width:1760px">
+          <sc-for list="{{ sensors }}" as="s" hint-placeholder-count="8">
+            <section style="background:var(--panel);border:1px solid {{ s.bd }};border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:11px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <span style="font-size:13.5px;font-weight:600;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ s.name }}</span>
+                <span style="flex:none;font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap;border:1px solid {{ s.bd }};color:{{ s.badgeColor }}">{{ s.badge }}</span>
+              </div>
+              <div style="display:flex;align-items:flex-end;gap:5px;line-height:0.95"><span style="font-family:'JetBrains Mono',monospace;font-size:44px;color:{{ s.color }}">{{ s.temp }}</span><span style="font-size:16px;color:var(--ink3);margin-bottom:4px">{{ s.unit }}</span></div>
+              <div style="height:44px;border-radius:9px;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:0.08em;color:var(--ink3)">24 H CHART — PLANNED</div>
+              <div style="display:flex;gap:16px;font-size:12.5px;color:var(--ink2)"><span>{{ s.hum }}<span style="color:var(--ink3)"> % RH</span></span><span>{{ s.p }}<span style="color:var(--ink3)"> hPa</span></span></div>
+              <div style="font-size:11.5px;color:{{ s.battColor }}">Sensor battery {{ s.batt }}</div>
+            </section>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <!-- ===================== FREEZE PROTECTION ===================== -->
+      <sc-if value="{{ isFreeze }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:14px;max-width:1500px;align-items:start">
+
+          <section style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:13px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Water line circulation</span><span style="font-size:12px;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid {{ cir.stageBd }};color:{{ cir.stageColor }}">{{ cir.stage }}</span></div>
+            <div style="display:flex;gap:22px;align-items:flex-end">
+              <div><div style="font-size:11px;color:var(--ink3)">Outside sensor</div><div style="font-family:'JetBrains Mono',monospace;font-size:44px;color:{{ cir.tempColor }};line-height:1.05">{{ cir.temp }}<span style="font-size:15px;color:var(--ink3)">°F</span></div></div>
+              <div style="font-size:12.5px;color:var(--ink2);padding-bottom:6px;line-height:1.55">last read {{ cir.lastRead }}<br />valve {{ cir.valve }}</div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px"><div style="font-size:11px;color:var(--ink3)">Last circulation</div><div style="font-size:14.5px;color:{{ el.ink }};margin-top:3px">{{ cir.last }}</div></div>
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px"><div style="font-size:11px;color:var(--ink3)">Next circulation</div><div style="font-size:14.5px;color:{{ el.ink }};margin-top:3px">{{ cir.next }}</div></div>
+            </div>
+            <sc-if value="{{ cir.err }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:9px 11px;border-radius:9px;border:1px solid var(--warn);background:color-mix(in oklab, var(--warn) 12%, var(--panel));font-size:12.5px;color:var(--ink)"><b style="color:var(--warn)">Last error</b> · {{ cir.err }}</div>
+            </sc-if>
+
+            <div style="border-top:1px solid var(--line);padding-top:13px;display:flex;flex-direction:column;gap:11px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:13px;font-weight:600">Stages</span>
+                <sc-if value="{{ cir.notEditing }}" hint-placeholder-val="{{ true }}">
+                  <button onClick="{{ editCirc }}" disabled="{{ cir.disabled }}" style="padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:12.5px;opacity:{{ cir.ctlOpacity }}" style-hover="border-color:var(--ink3)">Edit settings</button>
+                </sc-if>
+              </div>
+
+              <sc-if value="{{ cir.notEditing }}" hint-placeholder-val="{{ true }}">
+                <div style="display:flex;flex-direction:column;gap:9px">
+                  <sc-for list="{{ cir.stages }}" as="st" hint-placeholder-count="2">
+                    <div style="border:1px solid {{ st.bd }};background:{{ st.bg }};border-radius:10px;padding:11px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+                      <div><div style="font-size:13px;font-weight:600;color:{{ st.color }}">{{ st.name }}</div><div style="font-size:12.5px;color:var(--ink2);margin-top:3px">at or below {{ st.th }} °F · every {{ st.int }} min · for {{ st.dur }} s</div></div>
+                      <span style="flex:none;font-size:11.5px;color:{{ st.color }}">{{ st.tag }}</span>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ cir.editing }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-direction:column;gap:11px">
+                  <sc-for list="{{ cir.fields }}" as="fd" hint-placeholder-count="6">
+                    <div style="display:flex;align-items:center;gap:10px">
+                      <label style="flex:1;font-size:12.5px;color:var(--ink2)">{{ fd.label }}</label>
+                      <input type="text" value="{{ fd.value }}" onChange="{{ fd.set }}" style="width:86px;padding:8px 10px;border-radius:8px;border:1px solid {{ fd.bd }};background:var(--panel2);color:var(--ink);font-family:'JetBrains Mono',monospace;font-size:14px;text-align:right" />
+                      <span style="width:34px;font-size:12px;color:var(--ink3)">{{ fd.unit }}</span>
+                    </div>
+                  </sc-for>
+                  <sc-if value="{{ cir.formErr }}" hint-placeholder-val="{{ false }}">
+                    <div style="font-size:12.5px;color:var(--alarm);line-height:1.5">{{ cir.formErr }}</div>
+                  </sc-if>
+                  <div style="display:flex;gap:9px">
+                    <button onClick="{{ saveCirc }}" style="flex:1;padding:11px;border-radius:10px;border:1px solid var(--ok);background:color-mix(in oklab, var(--ok) 16%, var(--panel));color:var(--ok);font-size:13.5px;font-weight:600" style-hover="background:color-mix(in oklab, var(--ok) 26%, var(--panel))">Save settings…</button>
+                    <button onClick="{{ cancelCirc }}" style="flex:none;padding:11px 15px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13.5px" style-hover="color:var(--ink)">Cancel</button>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--ink3);line-height:1.5">Whole numbers only. Stage 2 must be colder than Stage 1. Stages can't be added or removed.</div>
+                </div>
+              </sc-if>
+            </div>
+          </section>
+
+          <section style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:13px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Tank heaters</span><span style="font-size:12px;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid {{ th.bd }};color:{{ th.color }}">{{ th.state }}</span></div>
+            <div style="display:flex;gap:22px;align-items:flex-end">
+              <div><div style="font-size:11px;color:var(--ink3)">Tanks sensor</div><div style="font-family:'JetBrains Mono',monospace;font-size:44px;color:{{ th.tempColor }};line-height:1.05">{{ th.temp }}<span style="font-size:15px;color:var(--ink3)">°F</span></div></div>
+              <div style="font-size:12.5px;color:var(--ink2);padding-bottom:6px;line-height:1.55">changed {{ th.changed }}<br />on ≤ {{ th.onAt }} °F · off &gt; {{ th.offAt }} °F</div>
+            </div>
+            <div style="border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:12.5px;color:var(--ink2)">Heater on-time, last 30 days</span><span style="font-family:'JetBrains Mono',monospace;font-size:16px;color:{{ el.ink }}">{{ th.t30 }}</span></div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <span style="font-size:13px;font-weight:600">Thresholds</span>
+              <sc-if value="{{ th.notEditing }}" hint-placeholder-val="{{ true }}">
+                <button onClick="{{ editTank }}" disabled="{{ th.disabled }}" style="padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:12.5px;opacity:{{ th.ctlOpacity }}" style-hover="border-color:var(--ink3)">Edit settings</button>
+              </sc-if>
+            </div>
+            <sc-if value="{{ th.editing }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;flex-direction:column;gap:11px">
+                <sc-for list="{{ th.fields }}" as="fd" hint-placeholder-count="2">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <label style="flex:1;font-size:12.5px;color:var(--ink2)">{{ fd.label }}</label>
+                    <input type="text" value="{{ fd.value }}" onChange="{{ fd.set }}" style="width:86px;padding:8px 10px;border-radius:8px;border:1px solid {{ fd.bd }};background:var(--panel2);color:var(--ink);font-family:'JetBrains Mono',monospace;font-size:14px;text-align:right" />
+                    <span style="width:34px;font-size:12px;color:var(--ink3)">{{ fd.unit }}</span>
+                  </div>
+                </sc-for>
+                <sc-if value="{{ th.formErr }}" hint-placeholder-val="{{ false }}">
+                  <div style="font-size:12.5px;color:var(--alarm);line-height:1.5">{{ th.formErr }}</div>
+                </sc-if>
+                <div style="display:flex;gap:9px">
+                  <button onClick="{{ saveTank }}" style="flex:1;padding:11px;border-radius:10px;border:1px solid var(--ok);background:color-mix(in oklab, var(--ok) 16%, var(--panel));color:var(--ok);font-size:13.5px;font-weight:600" style-hover="background:color-mix(in oklab, var(--ok) 26%, var(--panel))">Save thresholds…</button>
+                  <button onClick="{{ cancelTank }}" style="flex:none;padding:11px 15px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13.5px" style-hover="color:var(--ink)">Cancel</button>
+                </div>
+                <div style="font-size:11.5px;color:var(--ink3);line-height:1.5">Saving switches the heaters off for a moment while the controller restarts.</div>
+              </div>
+            </sc-if>
+            <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:2px;min-height:0">
+              <div style="font-size:13px;font-weight:600;margin-bottom:6px">Recent events</div>
+              <sc-for list="{{ th.events }}" as="e" hint-placeholder-count="5">
+                <div style="display:flex;align-items:baseline;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px">
+                  <span style="font-family:'JetBrains Mono',monospace;color:var(--ink3);flex:none">{{ e.time }}</span>
+                  <span style="flex:1;font-weight:600;color:{{ e.color }}">{{ e.what }}</span>
+                  <span style="font-family:'JetBrains Mono',monospace;color:var(--ink2)">{{ e.temp }}</span>
+                </div>
+              </sc-for>
+              <div style="font-size:11.5px;color:var(--ink3);margin-top:7px">{{ th.eventsNote }}</div>
+            </div>
+          </section>
+        </div>
+      </sc-if>
+
+      <!-- ===================== FUEL ===================== -->
+      <sc-if value="{{ isFuel }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;max-width:1200px;align-items:start">
+          <section style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:15px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Aux tank · diesel heater</span>
+            <div style="display:flex;gap:20px;align-items:center">
+              <div style="flex:none;width:62px;height:180px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);position:relative;overflow:hidden">
+                <div style="position:absolute;left:0;right:0;bottom:0;height:{{ fu.bar }};background:{{ fu.color }};opacity:0.85"></div>
+                <div style="position:absolute;left:0;right:0;bottom:30%;height:1px;background:var(--ink3)"></div>
+                <div style="position:absolute;left:0;right:0;bottom:90%;height:1px;background:var(--ink3)"></div>
+              </div>
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;align-items:flex-end;gap:5px;line-height:0.9"><span style="font-family:'JetBrains Mono',monospace;font-size:62px;color:{{ fu.ink }}">{{ fu.level }}</span><span style="font-size:22px;color:var(--ink3)">%</span></div>
+                <div style="font-size:11.5px;color:var(--ink3);margin-top:6px">smoothed · marks at 30 % refill and 90 % stop</div>
+                <div style="font-size:19px;font-weight:600;color:{{ fu.color }};margin-top:13px">{{ fu.state }}</div>
+                <div style="font-size:13px;color:var(--ink2);margin-top:5px;line-height:1.55">{{ fu.desc }}</div>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px"><div style="font-size:11px;color:var(--ink3)">Pump</div><div style="font-size:15px;font-weight:600;color:{{ fu.pumpColor }};margin-top:3px">{{ fu.pump }}</div></div>
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px"><div style="font-size:11px;color:var(--ink3)">Mode</div><div style="font-size:15px;font-weight:600;color:{{ fu.modeColor }};margin-top:3px">{{ fu.mode }}</div></div>
+            </div>
+            <sc-if value="{{ fu.failsafe }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:13px;border-radius:11px;border:1px solid var(--alarm);background:color-mix(in oklab, var(--alarm) 14%, var(--panel));display:flex;flex-direction:column;gap:5px">
+                <span style="font-size:14px;font-weight:600;color:var(--alarm)">Fail-safe tripped</span>
+                <span style="font-size:12.5px;color:var(--ink);line-height:1.55">The pump ran longer than its limit and locked itself out. Someone has to power-cycle the fuel controller in the RV — this will not clear on its own, and every pump control stays disabled until it does.</span>
+              </div>
+            </sc-if>
+          </section>
+
+          <section style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Manual pump control</span>
+            <sc-if value="{{ fu.counting }}" hint-placeholder-val="{{ false }}">
+              <div style="border:1px solid var(--ok);background:color-mix(in oklab, var(--ok) 14%, var(--panel));border-radius:12px;padding:15px;display:flex;flex-direction:column;gap:7px">
+                <span style="font-size:12.5px;color:var(--ink2)">Pump running — turns off automatically in</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:46px;color:var(--ok);line-height:1">{{ fu.countdown }}</span>
+                <div style="height:6px;border-radius:999px;background:var(--panel2);overflow:hidden"><div style="height:100%;width:{{ fu.countBar }};background:var(--ok)"></div></div>
+              </div>
+            </sc-if>
+            <div style="display:flex;flex-direction:column;gap:9px">
+              <button onClick="{{ pumpOn }}" disabled="{{ fu.disabled }}" style="padding:14px;border-radius:11px;border:1px solid {{ fu.onBd }};background:{{ fu.onBg }};color:{{ fu.onFg }};font-size:14.5px;font-weight:600;text-align:left;opacity:{{ fu.ctlOpacity }}" style-hover="border-color:var(--ok)">Pump ON <span style="font-weight:400;color:var(--ink2);font-size:12.5px">· manual, 2 min 30 s limit</span></button>
+              <button onClick="{{ pumpOff }}" disabled="{{ fu.disabled }}" style="padding:14px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:14.5px;font-weight:600;text-align:left;opacity:{{ fu.ctlOpacity }}" style-hover="border-color:var(--ink3)">Pump OFF</button>
+              <button onClick="{{ pumpAuto }}" disabled="{{ fu.disabled }}" style="padding:14px;border-radius:11px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:14.5px;text-align:left;opacity:{{ fu.ctlOpacity }}" style-hover="color:var(--ink)">Return to Auto</button>
+            </div>
+            <div style="font-size:12px;color:var(--ink3);line-height:1.55;border-top:1px solid var(--line);padding-top:12px">{{ fu.ctlNote }}</div>
+          </section>
+        </div>
+      </sc-if>
+
+      <!-- ===================== DIESEL HEATER MANAGER ===================== -->
+      <sc-if value="{{ isHeater }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:14px;max-width:1760px;min-width:1380px;align-items:start">
+
+          <section style="grid-column:span 5;min-width:0;background:var(--panel);border:1px solid {{ ht.bd }};border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:13px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Activity</span>
+              <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;min-width:0;margin-left:10px">
+                <span style="font-size:11px;color:var(--ink3);white-space:nowrap">preview</span>
+                <sc-for list="{{ ht.kinds }}" as="p" hint-placeholder-count="15">
+                  <button onClick="{{ p.pick }}" style="padding:3px 8px;border-radius:7px;border:1px solid {{ p.bd }};background:{{ p.bg }};color:{{ p.fg }};font-size:11px;white-space:nowrap" style-hover="color:var(--ink)">{{ p.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px">
+              <span style="width:12px;height:12px;border-radius:50%;background:{{ ht.color }};flex:none;animation:{{ ht.anim }}"></span>
+              <span style="font-size:36px;font-weight:600;letter-spacing:-0.02em;color:{{ ht.color }};line-height:1">{{ ht.activity }}</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--ink3)">{{ ht.since }}</div>
+            <div style="font-size:13.5px;color:var(--ink2);line-height:1.55">{{ ht.meaning }}</div>
+
+            <sc-if value="{{ ht.stale }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:12px;border-radius:11px;border:1px dashed var(--stale);color:var(--stale);font-size:12.5px;font-weight:600;line-height:1.55">{{ ht.staleBanner }}</div>
+            </sc-if>
+            <sc-if value="{{ ht.hasOverride }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:13px;border-radius:11px;border:1px solid var(--warn);background:color-mix(in oklab, var(--warn) 13%, var(--panel));display:flex;flex-direction:column;gap:6px">
+                <span style="font-size:13.5px;font-weight:600;color:var(--warn)">Nothing is protecting the Minimum Temperature</span>
+                <span style="font-size:12.5px;color:var(--ink);line-height:1.55">All control is paused until {{ ht.overrideEnds }}, including Minimum Temperature protection. Release it to hand the heater back to the service now.</span>
+                <button onClick="{{ hRelease }}" disabled="{{ ht.disabled }}" style="margin-top:4px;align-self:flex-start;padding:10px 14px;border-radius:10px;border:1px solid var(--warn);background:var(--panel);color:var(--warn);font-size:13.5px;font-weight:600;opacity:{{ ht.ctlOpacity }}" style-hover="background:color-mix(in oklab, var(--warn) 18%, var(--panel))">Release…</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ ht.isLockout }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:13px;border-radius:11px;border:1px solid var(--alarm);background:color-mix(in oklab, var(--alarm) 13%, var(--panel));display:flex;flex-direction:column;gap:6px">
+                <span style="font-size:13.5px;font-weight:600;color:var(--alarm)">Fault Retries {{ ht.retries }}</span>
+                <span style="font-size:12.5px;color:var(--ink);line-height:1.55">The heater tried and stopped itself. Nothing will start it until a person clears the lockout — check the heater before you do.</span>
+                <button onClick="{{ hClear }}" disabled="{{ ht.disabled }}" style="margin-top:4px;align-self:flex-start;padding:10px 14px;border-radius:10px;border:1px solid var(--alarm);background:var(--panel);color:var(--alarm);font-size:13.5px;font-weight:600;opacity:{{ ht.ctlOpacity }}" style-hover="background:color-mix(in oklab, var(--alarm) 18%, var(--panel))">Clear Fault Lockout…</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ ht.inRetry }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:11px;border-radius:10px;border:1px solid var(--warn);background:color-mix(in oklab, var(--warn) 11%, var(--panel));font-size:12.5px;color:var(--ink);line-height:1.5">{{ ht.retryLine }}</div>
+            </sc-if>
+            <sc-if value="{{ ht.hasHold }}" hint-placeholder-val="{{ false }}">
+              <div style="border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:13px;display:flex;flex-direction:column;gap:7px">
+                <sc-for list="{{ ht.holdRows }}" as="r" hint-placeholder-count="2">
+                  <div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px"><span style="color:var(--ink2)">{{ r.k }}</span><span style="font-family:'JetBrains Mono',monospace;color:{{ ht.ink }}">{{ r.v }}</span></div>
+                </sc-for>
+                <button onClick="{{ hEndHold }}" disabled="{{ ht.disabled }}" style="margin-top:3px;align-self:flex-start;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:13.5px;font-weight:600;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">End Hold…</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ ht.clockBad }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:11px;border-radius:10px;border:1px solid var(--warn);background:color-mix(in oklab, var(--warn) 11%, var(--panel));font-size:12.5px;color:var(--ink);line-height:1.5">Clock not synchronized — Warm-ups and Holds are waiting. Minimum Temperature protection carries on regardless.</div>
+            </sc-if>
+            <sc-if value="{{ ht.hasError }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:11px;border-radius:10px;border:1px solid var(--alarm);background:color-mix(in oklab, var(--alarm) 12%, var(--panel));font-size:12.5px;color:var(--ink);line-height:1.5"><b style="color:var(--alarm)">Last command refused</b> · {{ ht.errorMsg }} · {{ ht.errorAt }}</div>
+            </sc-if>
+            <div style="flex:1"></div>
+            <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:12.5px;color:var(--ink2)">{{ ht.next }}</span>
+              <span style="font-size:12px;color:var(--ink3);white-space:nowrap">{{ ht.awayLabel }}</span>
+            </div>
+          </section>
+
+          <section style="grid-column:span 4;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Warm-up Plan</span>
+            <sc-if value="{{ ht.hasPlan }}" hint-placeholder-val="{{ true }}">
+              <div style="display:flex;flex-direction:column">
+                <sc-for list="{{ ht.plan }}" as="r" hint-placeholder-count="6">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line)"><span style="font-size:13px;color:var(--ink2)">{{ r.k }}</span><span style="font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ ht.ink }};white-space:nowrap">{{ r.v }}</span></div>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ ht.planUnreachable }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:11px;border-radius:10px;border:1px solid var(--warn);background:color-mix(in oklab, var(--warn) 12%, var(--panel));font-size:12.5px;color:var(--ink);line-height:1.55">Wake Target not reachable. Even starting as early as it may — 8 hours ahead — the heater runs at full heat and will fall short of the target.</div>
+            </sc-if>
+            <sc-if value="{{ ht.planAbsent }}" hint-placeholder-val="{{ false }}">
+              <div style="border:1px dashed var(--line);border-radius:11px;padding:16px;display:flex;flex-direction:column;gap:6px">
+                <span style="font-size:13px;font-weight:600;color:var(--ink2)">No Warm-up Plan</span>
+                <span style="font-size:12.5px;color:var(--ink3);line-height:1.55">{{ ht.planAbsent }}</span>
+              </div>
+            </sc-if>
+            <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:6px">
+              <span style="font-size:12.5px;color:var(--ink2)">{{ ht.modelHead }}</span>
+              <span style="font-size:12.5px;color:var(--ink3);line-height:1.55">{{ ht.modelNote }}</span>
+              <sc-for list="{{ ht.modelRows }}" as="r" hint-placeholder-count="4">
+                <div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:3px 0"><span style="color:var(--ink3)">{{ r.k }}</span><span style="font-family:'JetBrains Mono',monospace;color:{{ ht.ink }}">{{ r.v }}</span></div>
+              </sc-for>
+            </div>
+          </section>
+
+          <section style="grid-column:span 3;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Heater</span>
+              <span style="font-size:11.5px;color:{{ ht.readingColor }};white-space:nowrap">{{ ht.readingNote }}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px">
+              <span style="font-size:20px;font-weight:600;color:{{ ht.runColor }}">{{ ht.running }}</span>
+              <span style="font-size:13px;color:var(--ink2)">{{ ht.run }}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:9px">
+              <div style="display:flex;gap:3px">
+                <sc-for list="{{ ht.steps }}" as="s" hint-placeholder-count="4">
+                  <span style="width:13px;height:19px;border-radius:3px;border:1px solid {{ s.bd }};background:{{ s.bg }}"></span>
+                </sc-for>
+              </div>
+              <span style="font-size:12.5px;color:var(--ink2);white-space:nowrap">{{ ht.level }}</span>
+            </div>
+            <div style="display:flex;flex-direction:column">
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Mode</span><span style="color:{{ ht.ink }}">{{ ht.mode }}</span></div>
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Fault</span><span style="color:{{ ht.faultColor }}">{{ ht.fault }}</span></div>
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">History</span><span style="color:var(--ink3)">{{ ht.lastFault }}</span></div>
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Supply</span><span style="font-family:'JetBrains Mono',monospace;color:{{ ht.ink }}">{{ ht.volts }} V</span></div>
+            </div>
+            <div style="border-top:1px solid var(--line);padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div><div style="font-size:11px;color:var(--ink3)">Cabin</div><div style="font-family:'JetBrains Mono',monospace;font-size:20px;color:{{ ht.cabinColor }}">{{ ht.cabin }}°</div></div>
+              <div><div style="font-size:11px;color:var(--ink3)">Outside</div><div style="font-family:'JetBrains Mono',monospace;font-size:20px;color:{{ ht.ink }}">{{ ht.outside }}°</div></div>
+              <div><div style="font-size:11px;color:var(--ink3)">Intake</div><div style="font-family:'JetBrains Mono',monospace;font-size:20px;color:{{ ht.dim }}">{{ ht.intake }}°</div></div>
+              <div><div style="font-size:11px;color:var(--ink3)">Panel</div><div style="font-family:'JetBrains Mono',monospace;font-size:20px;color:{{ ht.dim }}">{{ ht.panel }}°</div></div>
+            </div>
+          </section>
+
+          <section style="grid-column:span 5;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:13px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Settings</span>
+              <sc-if value="{{ ht.notEditing }}" hint-placeholder-val="{{ true }}">
+                <button onClick="{{ hEdit }}" disabled="{{ ht.disabled }}" style="padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:12.5px;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">Edit settings</button>
+              </sc-if>
+            </div>
+            <sc-if value="{{ ht.notEditing }}" hint-placeholder-val="{{ true }}">
+              <div style="display:flex;flex-direction:column">
+                <sc-for list="{{ ht.fields }}" as="fd" hint-placeholder-count="7">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line)">
+                    <span style="font-size:13px;color:var(--ink2)">{{ fd.label }}</span>
+                    <span style="font-family:'JetBrains Mono',monospace;font-size:15px;color:{{ ht.ink }};white-space:nowrap">{{ fd.value }}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ ht.editing }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;flex-direction:column;gap:11px">
+                <sc-for list="{{ ht.fields }}" as="fd" hint-placeholder-count="7">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <label style="flex:1;min-width:0;font-size:12.5px;color:var(--ink2)">{{ fd.label }}<span style="color:var(--ink3);font-size:11.5px"> · {{ fd.hint }}</span></label>
+                    <input type="text" value="{{ fd.value }}" onChange="{{ fd.set }}" style="width:92px;padding:8px 10px;border-radius:8px;border:1px solid {{ fd.bd }};background:var(--panel2);color:var(--ink);font-family:'JetBrains Mono',monospace;font-size:14px;text-align:right" />
+                  </div>
+                </sc-for>
+                <sc-if value="{{ ht.formErr }}" hint-placeholder-val="{{ false }}">
+                  <div style="font-size:12.5px;color:var(--alarm);line-height:1.5">{{ ht.formErr }}</div>
+                </sc-if>
+                <div style="display:flex;gap:9px">
+                  <button onClick="{{ hSave }}" style="flex:1;padding:11px;border-radius:10px;border:1px solid var(--ok);background:color-mix(in oklab, var(--ok) 16%, var(--panel));color:var(--ok);font-size:13.5px;font-weight:600" style-hover="background:color-mix(in oklab, var(--ok) 26%, var(--panel))">Save settings…</button>
+                  <button onClick="{{ hCancel }}" style="flex:none;padding:11px 15px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13.5px" style-hover="color:var(--ink)">Cancel</button>
+                </div>
+                <div style="font-size:11.5px;color:var(--ink3);line-height:1.5">Settings are all-or-nothing — a rejected edit changes nothing. The Wake Target temperature's floor moves with the Minimum Temperature and Hysteresis.</div>
+              </div>
+            </sc-if>
+          </section>
+
+          <section style="grid-column:span 4;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:13px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Aux Tank &amp; fuel</span>
+            <div style="display:flex;gap:16px;align-items:flex-end">
+              <div><div style="font-size:11px;color:var(--ink3)">Sender Level</div><div style="font-family:'JetBrains Mono',monospace;font-size:36px;color:{{ ht.ink }};line-height:1.05">{{ ht.sender }}<span style="font-size:14px;color:var(--ink3)"> %</span></div></div>
+              <div style="font-size:12.5px;color:var(--ink3);padding-bottom:5px;line-height:1.55">raw float sender<br />Transfer Pump {{ ht.pump }}</div>
+            </div>
+            <div style="border:1px dashed var(--line);border-radius:11px;padding:12px;display:flex;flex-direction:column;gap:5px">
+              <span style="font-size:12.5px;font-weight:600;color:var(--ink2)">Aux Tank gallons not available</span>
+              <span style="font-size:12px;color:var(--ink3);line-height:1.55">{{ ht.gallonsEmpty }}</span>
+            </div>
+            <div style="display:flex;flex-direction:column">
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Fuel Depth</span><span style="font-family:'JetBrains Mono',monospace;color:{{ ht.ink }}">{{ ht.depth }} cm</span></div>
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Fuel Consumed</span><span style="font-family:'JetBrains Mono',monospace;color:{{ ht.ink }}">{{ ht.consumed }} gal</span></div>
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Counting since</span><span style="color:var(--ink3)">{{ ht.consumedSince }}</span></div>
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Fuel Calibration points</span><span style="font-family:'JetBrains Mono',monospace;color:{{ ht.ink }}">{{ ht.calPoints }}</span></div>
+              <div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span style="color:var(--ink2)">Learned fuel-use factor</span><span style="font-family:'JetBrains Mono',monospace;color:{{ ht.ink }}">{{ ht.factor }}</span></div>
+            </div>
+          </section>
+
+          <section style="grid-column:span 3;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Commands</span>
+            <button onClick="{{ hAwayToggle }}" disabled="{{ ht.disabled }}" style="padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:13.5px;font-weight:600;text-align:left;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">{{ ht.awayCta }}</button>
+            <button onClick="{{ hMeasure }}" disabled="{{ ht.disabled }}" style="padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:13.5px;font-weight:600;text-align:left;opacity:{{ ht.ctlOpacity }}" style-hover="border-color:var(--ink3)">Record a fuel measurement…</button>
+            <button onClick="{{ hResetFuel }}" disabled="{{ ht.disabled }}" style="padding:12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13.5px;text-align:left;opacity:{{ ht.ctlOpacity }}" style-hover="color:var(--ink)">Reset Fuel Consumed…</button>
+            <button onClick="{{ hDisable }}" disabled="{{ ht.disabled }}" style="padding:12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13.5px;text-align:left;opacity:{{ ht.ctlOpacity }}" style-hover="color:var(--alarm);border-color:var(--alarm)">Turn the manager off…</button>
+            <div style="font-size:11.5px;color:var(--ink3);line-height:1.55;border-top:1px solid var(--line);padding-top:11px;margin-top:2px">Settings answer in about 5 seconds; commands can take up to 35, because the service may be mid-conversation with the heater. A command that doesn't apply fails with a message.</div>
+          </section>
+
+          <section style="grid-column:1 / span 8;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:9px">
+            <span style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.14em;color:var(--ink3);white-space:nowrap;flex:none">Recent activity</span>
+            <sc-for list="{{ ht.events }}" as="e" hint-placeholder-count="7">
+              <div style="display:flex;align-items:baseline;gap:14px;padding:7px 0;border-top:1px solid var(--line)">
+                <span style="font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--ink3);flex:none;width:72px">{{ e.t }}</span>
+                <span style="flex:1;min-width:0;font-size:13px;color:{{ e.c }}">{{ e.s }}</span>
+              </div>
+            </sc-for>
+          </section>
+        </div>
+      </sc-if>
+
+      <!-- ===================== HEALTH ===================== -->
+      <sc-if value="{{ isHealth }}" hint-placeholder-val="{{ false }}">
+        <div style="max-width:820px;display:flex;flex-direction:column;gap:12px">
+          <sc-for list="{{ sources }}" as="s" hint-placeholder-count="4">
+            <section style="background:var(--panel);border:1px solid {{ s.bd }};border-radius:14px;padding:16px;display:flex;align-items:center;gap:16px">
+              <span style="width:10px;height:10px;border-radius:50%;background:{{ s.color }};flex:none;animation:{{ s.anim }}"></span>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:15px;font-weight:600">{{ s.name }}</div>
+                <div style="font-size:12.5px;color:var(--ink2);margin-top:3px">{{ s.detail }}</div>
+              </div>
+              <span style="flex:none;font-size:12.5px;font-weight:600;padding:5px 11px;border-radius:999px;white-space:nowrap;border:1px solid {{ s.bd }};color:{{ s.color }}">{{ s.status }}</span>
+              <span style="flex:none;font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink2);width:130px;text-align:right">{{ s.ago }}</span>
+            </section>
+          </sc-for>
+          <div style="font-size:12.5px;color:var(--ink3);line-height:1.6;padding:4px 2px">Stale or offline sources are drawn in violet with a dashed banner everywhere their values appear, and their controls are disabled — so an old number never reads as a live one.</div>
+        </div>
+      </sc-if>
+    </main>
+  </div>
+
+  <!-- ===================== CONFIRM DIALOG ===================== -->
+  <sc-if value="{{ dlgOpen }}" hint-placeholder-val="{{ false }}">
+    <div style="position:fixed;inset:0;background:oklch(0.12 0.01 250 / 0.66);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50">
+      <div style="width:460px;max-width:100%;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 24px 60px oklch(0 0 0 / 0.45)">
+        <div style="font-size:19px;font-weight:600;letter-spacing:-0.01em;color:{{ dlg.titleColor }}">{{ dlg.title }}</div>
+        <div style="font-size:13.5px;color:var(--ink2);line-height:1.6">{{ dlg.msg }}</div>
+
+        <sc-if value="{{ dlg.showOptions }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <sc-for list="{{ dlg.options }}" as="o" hint-placeholder-count="4">
+              <button onClick="{{ o.pick }}" style="padding:13px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:14px;font-weight:600;text-align:left" style-hover="border-color:var(--ok);color:var(--ok)">{{ o.label }} <span style="font-weight:400;color:var(--ink3);font-size:12.5px">{{ o.note }}</span></button>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ dlg.showInput }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <label style="font-size:12.5px;color:var(--ink2);line-height:1.5">{{ dlg.inputLabel }}</label>
+            <div style="display:flex;align-items:center;gap:9px">
+              <input type="text" value="{{ hDepthValue }}" onChange="{{ hDepthSet }}" placeholder="18.4" style="flex:1;padding:10px 11px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-family:'JetBrains Mono',monospace;font-size:15px;text-align:right" />
+              <span style="width:26px;font-size:12.5px;color:var(--ink3)">{{ dlg.inputUnit }}</span>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ dlg.pending }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;align-items:center;gap:11px;padding:12px;border-radius:11px;border:1px solid var(--line);background:var(--panel2)">
+            <span style="width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ok);animation:spin 0.8s linear infinite"></span>
+            <span style="font-size:13.5px;color:var(--ink)">{{ dlg.pendingLabel }}</span>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ dlg.failed }}" hint-placeholder-val="{{ false }}">
+          <div style="padding:12px;border-radius:11px;border:1px solid var(--alarm);background:color-mix(in oklab, var(--alarm) 14%, var(--panel));font-size:13px;color:var(--alarm);line-height:1.5">{{ dlg.failMsg }}</div>
+        </sc-if>
+
+        <sc-if value="{{ dlg.showConfirm }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;gap:10px;justify-content:flex-end">
+            <button onClick="{{ closeDlg }}" style="padding:11px 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13.5px" style-hover="color:var(--ink)">Cancel</button>
+            <button onClick="{{ confirmDlg }}" style="padding:11px 18px;border-radius:10px;border:1px solid {{ dlg.ctaBd }};background:{{ dlg.ctaBg }};color:{{ dlg.ctaFg }};font-size:13.5px;font-weight:600" style-hover="filter:brightness(1.12)">{{ dlg.cta }}</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ dlg.showClose }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;justify-content:flex-end"><button onClick="{{ closeDlg }}" style="padding:11px 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:13.5px;font-weight:600" style-hover="border-color:var(--ink3)">Close</button></div>
+        </sc-if>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+    <div style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:11px 18px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:13px;box-shadow:0 10px 30px oklch(0 0 0 / 0.35);z-index:60">{{ toast }}</div>
+  </sc-if>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:900}}">
+class Component extends DCLogic {
+  state = {
+    screen: 'overview', theme: 'dark', scenario: 'night', tick: 0,
+    dlg: null, gen: null, genPreview: null, pumpLeft: 0, pumpOverride: null,
+    circEdit: false, tankEdit: false, circForm: null, tankForm: null,
+    circErr: null, tankErr: null, toast: null
+  };
+
+  componentDidMount() {
+    this.iv = setInterval(() => {
+      this.setState(s => {
+        const n = { tick: s.tick + 1 };
+        if (s.pumpLeft > 0) {
+          n.pumpLeft = s.pumpLeft - 1;
+          if (n.pumpLeft === 0) { n.pumpOverride = null; n.toast = 'Pump off — 2:30 limit reached'; this.clearToast(); }
+        }
+        if (s.gen) {
+          const g = Object.assign({}, s.gen);
+          if (g.state === 'Running') {
+            g.run = (g.run || 0) + 1;
+            if (g.timer > 0) {
+              g.timer -= 1;
+              if (g.timer === 0) {
+                g.state = 'Cooling down';
+                setTimeout(() => this.setState({ gen: { state: 'Stopped', run: 0, timer: 0, reason: null } }), 6000);
+              }
+            }
+          }
+          n.gen = g;
+        }
+        return n;
+      });
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.iv); }
+
+  tempStripRef = el => { this.strip = el; };
+  tempDragStart = e => {
+    const el = this.strip;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    e.preventDefault();
+    const x0 = e.clientX, s0 = el.scrollLeft;
+    this.setState({ tempDragging: true });
+    const move = ev => { el.scrollLeft = s0 - (ev.clientX - x0); };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      this.setState({ tempDragging: false });
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+  clearToast() { setTimeout(() => this.setState({ toast: null }), 3200); }
+
+  // ---------- data ----------
+  baseData() {
+    const sc = this.state.scenario;
+    const sensors = [
+      { name: 'Cabin', t: 74.2, h: 36, p: 751.6 },
+      { name: 'Outside', t: 66.7, h: 49, p: null },
+      { name: 'Fridge', t: 52.0, h: 57, p: 751.7 },
+      { name: 'Tanks', t: 67.6, h: 47, p: null },
+      { name: 'Inverter compartment', t: 75.6, h: 37, p: null },
+      { name: 'Diesel heater compartment', t: 70.3, h: 43, p: null, batt: 'low' },
+      { name: 'Freightliner cab', t: 74.4, h: 33, p: 751.5 },
+      { name: 'Ruuvi 0164', t: null, h: null, p: null, down: true }
+    ];
+    const d = {
+      battery: { soc: 99.7, v: 13.45, a: 0.4, w: 5, state: 'Idle', rem: null, consumed: -1.6, starterV: 0.0, starterAlarm: true },
+      solar: { total: 0, banks: [
+        { name: 'Solar Bank 1', pv: 0, v: 0, a: 0, stage: 'Off', y: 2.4, max: 412 },
+        { name: 'Solar Bank 2', pv: 0, v: 0, a: 0, stage: 'Off', y: 1.9, max: 356 } ] },
+      dc: { w: 71, a: 5.3 },
+      ac: { total: 620, l1w: 273, l1v: 123.2, l1a: 2.2, l2w: 347, l2v: 122.8, l2a: 2.8 },
+      inv: { mode: 'On', state: 'Passthru', alarms: { overload: 'ok', lowBattery: 'ok', highTemp: 'ok', ripple: 'ok' } },
+      inp: { source: 'Shore power', connected: true, total: 706, l1: 358, l2: 347, v: 123.0, hz: 60.3, limit: 20 },
+      gen: { state: 'Stopped', reason: null, run: 0, today: 0, total: 676, last: 'Sep 12, 1:11 AM', startSoc: 25, stopSoc: 75, quiet: true, timer: 0 },
+      sensors: sensors,
+      cir: { temp: 66.5, lastRead: 12, stage: 'none', valve: 'closed', last: null, next: null, err: null,
+        s1: { th: 36, int: 20, dur: 10 }, s2: { th: 18, int: 10, dur: 15 } },
+      th: { temp: 67.6, on: false, changed: '23 min ago', onAt: 34, offAt: 34.5, t30h: 0, t30p: 0, events: [
+        { time: 'Aug 14, 06:12', what: 'Heaters off', temp: '35.1 °F' },
+        { time: 'Aug 14, 02:48', what: 'Heaters on', temp: '33.8 °F' },
+        { time: 'Aug 13, 23:05', what: 'Heaters off', temp: '34.9 °F' } ] },
+      fu: { level: 91.5, pump: false, mode: 'Auto', state: 'Idle' },
+      health: { victron: 'online', circ: 'online', tank: 'online', fuel: 'online' }
+    };
+    if (sc === 'cold') {
+      d.battery = { soc: 48, v: 13.9, a: 80, w: 1112, state: 'Charging', rem: null, consumed: -312, starterV: 0.0, starterAlarm: true };
+      d.solar = { total: 640, banks: [
+        { name: 'Solar Bank 1', pv: 352, v: 68.4, a: 12.9, stage: 'Bulk', y: 1.8, max: 402 },
+        { name: 'Solar Bank 2', pv: 288, v: 66.1, a: 10.6, stage: 'Bulk', y: 1.4, max: 340 } ] };
+      d.ac = { total: 1420, l1w: 640, l1v: 121.4, l1a: 5.3, l2w: 780, l2v: 121.1, l2a: 6.4 };
+      d.inv = { mode: 'On', state: 'Bulk', alarms: { overload: 'ok', lowBattery: 'ok', highTemp: 'warning', ripple: 'ok' } };
+      d.inp = { source: 'Generator', connected: true, total: 2450, l1: 1290, l2: 1160, v: 121.2, hz: 60.1, limit: 20 };
+      d.gen = { state: 'Running', reason: 'Manual', run: 1080, today: 1080, total: 676, last: 'today, 7:12 AM', startSoc: 25, stopSoc: 75, quiet: false, timer: 2520 };
+      d.sensors = sensors.map(s => {
+        const o = Object.assign({}, s);
+        if (s.name === 'Outside') { o.t = 29.4; o.h = 71; }
+        if (s.name === 'Cabin') { o.t = 68.4; o.h = 41; }
+        if (s.name === 'Fridge') o.t = 51.2;
+        if (s.name === 'Tanks') { o.t = 33.8; o.h = 52; }
+        if (s.name === 'Freightliner cab') o.t = 41.2;
+        if (s.name === 'Diesel heater compartment') o.t = 46.8;
+        return o;
+      });
+      d.cir = Object.assign({}, d.cir, { temp: 29.4, lastRead: 6, stage: 1, valve: 'closed', last: '8 min ago · 10 s', next: 'in 12 min', err: null });
+      d.th = Object.assign({}, d.th, { temp: 33.8, on: true, changed: '3 h 10 m ago', t30h: 14, t30p: 2, events: [
+        { time: 'today, 04:02', what: 'Heaters on', temp: '33.6 °F' },
+        { time: 'yesterday, 09:41', what: 'Heaters off', temp: '35.0 °F' },
+        { time: 'yesterday, 05:18', what: 'Heaters on', temp: '33.9 °F' } ] });
+      d.fu = { level: 62, pump: true, mode: 'Auto', state: 'Pumping' };
+    }
+    if (sc === 'offline') {
+      d.health = { victron: 'stale', circ: 'offline', tank: 'online', fuel: 'online' };
+      d.cir = Object.assign({}, d.cir, { lastRead: '—', err: 'Temperature unavailable · 4 min ago' });
+    }
+    if (sc === 'failsafe') {
+      d.fu = { level: 12.4, pump: false, mode: 'Manual', state: 'Fail-safe tripped' };
+    }
+    return d;
+  }
+
+  // small live jitter so values move like a 1 Hz feed
+  live(d) {
+    const t = this.state.tick;
+    const w = (base, amp, ph) => Math.max(0, Math.round(base + amp * Math.sin((t + ph) / 4)));
+    d.ac = Object.assign({}, d.ac);
+    d.ac.l1w = w(d.ac.l1w, 9, 0); d.ac.l2w = w(d.ac.l2w, 11, 2);
+    d.ac.total = d.ac.l1w + d.ac.l2w;
+    d.dc = Object.assign({}, d.dc, { w: w(d.dc.w, 3, 1) });
+    if (d.solar.total > 0) {
+      d.solar = { total: 0, banks: d.solar.banks.map((b, i) => Object.assign({}, b, { pv: w(b.pv, 14, i * 3) })) };
+      d.solar.total = d.solar.banks[0].pv + d.solar.banks[1].pv;
+    }
+    d.battery = Object.assign({}, d.battery, { v: d.battery.v + 0.01 * Math.sin(t / 5) });
+    return d;
+  }
+
+  n(v, dg) { return (v === null || v === undefined || v === '—') ? '—' : Number(v).toFixed(dg === undefined ? 1 : dg); }
+  hm(sec) {
+    if (!sec) return '0 m';
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    return h ? h + ' h ' + m + ' m' : m + ' m';
+  }
+  ms(sec) {
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+  tone(k) {
+    const map = { ok: 'var(--ok)', warn: 'var(--warn)', alarm: 'var(--alarm)', stale: 'var(--stale)', calm: 'var(--ink)', dim: 'var(--ink3)' };
+    return map[k] || 'var(--ink)';
+  }
+  tint(k) {
+    if (k === 'calm' || k === 'dim') return 'var(--panel2)';
+    return 'color-mix(in oklab, ' + this.tone(k) + ' 13%, var(--panel))';
+  }
+
+  // ---------- diesel heater manager (fifth source) ----------
+  heaterBase() {
+    const k = this.state.hKind || 'minimum';
+    const h = {
+      kind: k, activity: 'Minimum', since: '7:39 PM', sinceRel: '4 h 8 min',
+      cabin: 72.5, cabinSrc: 'Ruuvi', outside: 53.7, intake: 59, panel: 68,
+      reachable: true, on: false, run: 'Stopped', level: 1, mode: 'Manual', fault: 99, lastFault: 32, volts: 13.6,
+      plan: { start: '5:10 AM', reachBy: '6:10 AM', wake: '7:30 AM', target: 67, cap: 4, fuel: 0.107, margin: true, reachable: true },
+      planAbsent: null, hold: null, override: null, retries: 0, nextRetry: null,
+      sender: 78.2, pump: 'Idle', depth: null, gallons: null, calPoints: 1, consumed: 0.0, consumedSince: '7:39 PM', factor: 1.0,
+      model: { warmups: 0, lastFit: null, minutes: 2, loss: null, gain: null, delay: null },
+      clock: true, error: null, away: false, enabled: true, service: 'online'
+    };
+    if (k === 'warmup') Object.assign(h, {
+      activity: 'Warm-up', since: '4:55 AM', sinceRel: '22 min', cabin: 52.3, outside: 18.0, intake: 34, panel: 61,
+      on: true, run: 'Heating', level: 4, consumed: 0.19, consumedSince: '7:39 PM',
+      plan: { start: '4:55 AM', reachBy: '6:10 AM', wake: '7:30 AM', target: 67, cap: 4, fuel: 0.31, margin: true, reachable: true }
+    });
+    if (k === 'hold') Object.assign(h, {
+      activity: 'Hold', since: '6:04 AM', sinceRel: '9 min', cabin: 67.1, outside: 21.4, intake: 40, panel: 66,
+      on: true, run: 'Heating', level: 2, hold: { start: '6:04 AM', ends: '7:30 AM', limit: 240 },
+      planAbsent: 'No Warm-up Plan while holding the target.', consumed: 0.34
+    });
+    if (k === 'override') Object.assign(h, {
+      activity: 'Manual Override', since: '9:12 PM', sinceRel: '31 min', on: true, run: 'Heating', level: 3,
+      override: { start: '9:12 PM', ends: 'midnight' }, planAbsent: 'No Warm-up Plan during a Manual Override.'
+    });
+    if (k === 'lockout') Object.assign(h, {
+      activity: 'Fault Lockout', since: '5:31 AM', sinceRel: '12 min', on: false, run: 'Stopped',
+      fault: 32, lastFault: 32, retries: 3, planAbsent: 'No Warm-up Plan during a Fault Lockout.'
+    });
+    if (k === 'retry') Object.assign(h, {
+      activity: 'Warm-up', since: '5:10 AM', sinceRel: '15 min', cabin: 49.8, outside: 19.2,
+      on: false, run: 'Stopped', fault: 32, lastFault: 32, retries: 2, nextRetry: '5:25 AM',
+      plan: { start: '5:10 AM', reachBy: '6:10 AM', wake: '7:30 AM', target: 67, cap: 4, fuel: 0.29, margin: true, reachable: true }
+    });
+    if (k === 'unreachable') Object.assign(h, {
+      reachable: false, cabinSrc: 'Panel', run: 'Stopped', error: null
+    });
+    if (k === 'stale') h.service = 'stale';
+    if (k === 'offline') h.service = 'offline';
+    if (k === 'away') Object.assign(h, {
+      activity: 'Minimum', away: true, planAbsent: 'Away — only the Minimum Temperature is kept. No Warm-up, no Hold.'
+    });
+    if (k === 'rationing') Object.assign(h, {
+      activity: 'Minimum', pump: 'Waiting to retry', sender: 12.4,
+      planAbsent: 'Rationing — the Aux Tank can’t be refilled, so Warm-ups and Holds stand down. Only the Minimum Temperature is protected.'
+    });
+    if (k === 'disabled') Object.assign(h, {
+      activity: 'Disabled', since: '8:02 PM', sinceRel: '3 h 45 min', enabled: false,
+      planAbsent: 'Disabled in settings — nothing is protecting the Cabin.'
+    });
+    if (k === 'noclock') Object.assign(h, {
+      clock: false, planAbsent: 'Waiting for the clock to be set. Warm-ups and Holds are on hold; Minimum Temperature protection carries on.'
+    });
+    if (k === 'unreachable-target') Object.assign(h, {
+      activity: 'Warm-up', since: '10:12 PM', sinceRel: '6 min', cabin: 31.4, outside: -8.0, on: true, run: 'Heating', level: 4,
+      plan: { start: '10:12 PM', reachBy: '6:10 AM', wake: '7:30 AM', target: 67, cap: 4, fuel: 1.42, margin: true, reachable: false }
+    });
+    if (k === 'error') h.error = { msg: 'Heater refused the command — controller busy', at: '3 min ago' };
+    if (this.state.hOnOverride === true) { h.on = true; h.run = 'Heating'; h.activity = 'Manual Override'; h.override = h.override || { start: 'just now', ends: 'midnight' }; h.since = h.override.start; h.sinceRel = 'less than a minute'; h.planAbsent = 'No Warm-up Plan during a Manual Override.'; }
+    if (this.state.hOnOverride === false) { h.on = false; h.run = 'Stopped'; h.activity = 'Manual Override'; h.override = h.override || { start: 'just now', ends: 'midnight' }; h.since = h.override.start; h.sinceRel = 'less than a minute'; h.planAbsent = 'No Warm-up Plan during a Manual Override.'; }
+    if (this.state.hLevelOverride) { h.level = this.state.hLevelOverride; if (h.activity === 'Manual Override' && !this.state.hOnOverride === false) { h.since = 'just now'; h.sinceRel = 'less than a minute'; } }
+    if (this.state.hWarmup === false) { h.planAbsent = 'Wake Warm-up is off — no Warm-up and no Hold. Only the Minimum Temperature is protected.'; }
+    if (this.state.hAway === true) { h.away = true; h.planAbsent = 'Away — only the Minimum Temperature is kept. No Warm-up, no Hold.'; }
+    if (this.state.hAway === false) h.away = false;
+    if (this.state.hReleased && h.activity === 'Manual Override') { h.activity = 'Minimum'; h.override = null; h.planAbsent = null; h.since = 'just now'; h.sinceRel = 'less than a minute'; }
+    if (this.state.hCleared && h.activity === 'Fault Lockout') { h.activity = 'Minimum'; h.retries = 0; h.fault = 99; h.planAbsent = null; h.since = 'just now'; h.sinceRel = 'less than a minute'; }
+    if (this.state.hHoldEnded && h.activity === 'Hold') { h.activity = 'Minimum'; h.hold = null; h.on = false; h.run = 'Stopped'; h.planAbsent = null; h.since = 'just now'; h.sinceRel = 'less than a minute'; }
+    return h;
+  }
+
+  // ---------- actions ----------
+  go(screen) { return () => this.setState({ screen: screen }); }
+  pickScenario(id) { return () => this.setState({ scenario: id, gen: null, genPreview: null, pumpLeft: 0, pumpOverride: null, circEdit: false, tankEdit: false, dlg: null, toast: null }); }
+
+  openDlg(dlg) { this.setState({ dlg: dlg }); }
+  closeDlg = () => this.setState({ dlg: null });
+
+  confirmDlg = () => {
+    const d = this.state.dlg;
+    if (!d) return;
+    this.setState({ dlg: Object.assign({}, d, { phase: 'pending' }) });
+    setTimeout(() => {
+      const res = this.apply(d);
+      if (res && res.fail) this.setState({ dlg: Object.assign({}, d, { phase: 'failed', failMsg: res.fail }) });
+      else { this.setState({ dlg: null, toast: res && res.toast }); this.clearToast(); }
+    }, 1500);
+  };
+
+  apply(d) {
+    if (d.kind === 'genStart') {
+      this.setState({ gen: { state: 'Warming up', run: 0, timer: d.secs, reason: 'Manual', label: d.durLabel }, genPreview: null });
+      setTimeout(() => this.setState(s => s.gen ? { gen: Object.assign({}, s.gen, { state: 'Running' }) } : {}), 5000);
+      return { toast: 'Generator starting — ' + d.durLabel };
+    }
+    if (d.kind === 'genStop') {
+      this.setState({ gen: { state: 'Cooling down', run: 0, timer: 0, reason: null }, genPreview: null });
+      setTimeout(() => this.setState({ gen: { state: 'Stopped', run: 0, timer: 0, reason: null } }), 6000);
+      return { toast: 'Generator stopping — cooling down' };
+    }
+    if (d.kind === 'circSave') {
+      const f = this.state.circForm;
+      if (Number(f.s2th) >= Number(f.s1th)) return { fail: 'Rejected by the circulation controller: Stage 2 threshold must be colder than Stage 1.' };
+      this.setState({ circEdit: false, circSaved: f });
+      return { toast: 'Circulation settings saved' };
+    }
+    if (d.kind === 'tankSave') {
+      const f = this.state.tankForm;
+      if (Number(f.offAt) <= Number(f.onAt)) return { fail: 'Rejected by the tank heater controller: the off threshold must be above the on threshold.' };
+      this.setState({ tankEdit: false, tankSaved: f });
+      return { toast: 'Thresholds saved — heaters cycled off briefly' };
+    }
+    if (d.kind === 'hHeaterOn') { this.setState({ hOnOverride: true, hReleased: false }); return { toast: 'Heater on at Heat Level ' + d.level + ' — Manual Override' }; }
+    if (d.kind === 'hHeaterOff') { this.setState({ hOnOverride: false, hReleased: false }); return { toast: 'Heater off — Manual Override until midnight' }; }
+    if (d.kind === 'hLevel') { this.setState({ hLevelOverride: d.level, hOnOverride: true, hReleased: false }); return { toast: 'Heat Level ' + d.level }; }
+    if (d.kind === 'hWake') {
+      const v = (this.state.hWakeDraft || '').trim();
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return { fail: 'Rejected: the Wake Target time must be a 24-hour Mountain time like 07:30.' };
+      this.setState(s => ({ hSaved: Object.assign({}, s.hSaved || {}, { enabled: true, minTemp: (s.hSaved && s.hSaved.minTemp) || '45', hyst: (s.hSaved && s.hSaved.hyst) || '5', retries: (s.hSaved && s.hSaved.retries) || '3', wakeTemp: (s.hSaved && s.hSaved.wakeTemp) || '67', holdLimit: (s.hSaved && s.hSaved.holdLimit) || '240', margin: (s.hSaved && s.hSaved.margin) || '20', wakeTime: v }), hForm: null, hWakeEdit: false }));
+      return { toast: 'Wake Target time set to ' + v };
+    }
+    if (d.kind === 'hWarmup') { this.setState({ hWarmup: !d.onNow }); return { toast: d.onNow ? 'Wake Warm-up off — Minimum Temperature only' : 'Wake Warm-up on' }; }
+    if (d.kind === 'hRelease') { this.setState({ hReleased: true, hOnOverride: null, hLevelOverride: null }); return { toast: 'Manual Override released — the service has the heater' }; }
+    if (d.kind === 'hClear') { this.setState({ hCleared: true }); return { toast: 'Fault Lockout cleared' }; }
+    if (d.kind === 'hEndHold') { this.setState({ hHoldEnded: true }); return { toast: 'Hold ended' }; }
+    if (d.kind === 'hAway') { this.setState(s => ({ hAway: !d.awayNow })); return { toast: d.awayNow ? 'Away off' : 'Away on — Warm-up and Hold stood down' }; }
+    if (d.kind === 'hResetFuel') { this.setState({ hFuelReset: true }); return { toast: 'Fuel Consumed reset' }; }
+    if (d.kind === 'hMeasure') {
+      const v = (this.state.hDepth || '').trim();
+      if (!/^\d+(\.\d+)?$/.test(v) || Number(v) <= 0 || Number(v) > 60) return { fail: 'Rejected: Fuel Depth must be a number in cm, measured from the Aux Tank’s inside bottom.' };
+      this.setState(s => ({ hCal: (s.hCal || 1) + 1, hDepth: '' }));
+      return { toast: 'Fuel measurement recorded at ' + v + ' cm' };
+    }
+    if (d.kind === 'hSettings') {
+      const f = this.state.hForm;
+      this.setState({ hEdit: false, hSaved: f });
+      return { toast: 'Settings saved' };
+    }
+    if (d.kind === 'hDisable') { this.setState(s => ({ hForm: Object.assign({}, s.hForm, { enabled: false }), hSaved: Object.assign({}, s.hForm, { enabled: false }), hEdit: false, hKind: 'disabled' })); return { toast: 'Heater manager disabled — nothing is protecting the Cabin' }; }
+    if (d.kind === 'pumpOn') { this.setState({ pumpLeft: 150, pumpOverride: 'on' }); return { toast: 'Pump on — 2:30 limit' }; }
+    if (d.kind === 'pumpOff') { this.setState({ pumpLeft: 0, pumpOverride: 'off' }); return { toast: 'Pump off' }; }
+    if (d.kind === 'pumpAuto') { this.setState({ pumpLeft: 0, pumpOverride: null }); return { toast: 'Pump returned to Auto' }; }
+    return {};
+  }
+
+  renderVals() {
+    const S = this.state;
+    const d = this.live(this.baseData());
+    const stale = { victron: d.health.victron !== 'online', circ: d.health.circ !== 'online', tank: d.health.tank !== 'online', fuel: d.health.fuel !== 'online' };
+    const agoText = k => d.health[k] === 'stale' ? 'last update 3 min ago' : (d.health[k] === 'offline' ? 'no connection since 06:41' : 'live · 1 s ago');
+
+    const el = {
+      stale: stale.victron,
+      ink: stale.victron ? 'var(--stale)' : 'var(--ink)',
+      banner: d.health.victron === 'offline' ? 'Victron system offline — values not live' : 'Victron system stale — last update 3 min ago',
+      disabled: stale.victron, ctlOpacity: stale.victron ? '0.45' : '1'
+    };
+
+    // battery
+    const bt = d.battery;
+    const bState = bt.state === 'Charging' ? 'ok' : (bt.state === 'Discharging' ? 'calm' : 'calm');
+    const b = {
+      soc: this.n(bt.soc, 1), bar: Math.max(2, Math.min(100, bt.soc)) + '%',
+      v: this.n(bt.v, 2), a: (bt.a >= 0 ? '+' : '') + this.n(bt.a, 1), w: String(Math.round(bt.w)),
+      state: bt.state, stateColor: stale.victron ? 'var(--stale)' : this.tone(bState === 'ok' ? 'ok' : 'calm'),
+      ink: el.ink, starterAlarm: bt.starterAlarm,
+      remLabel: bt.state === 'Discharging' ? 'Time left' : 'Consumed',
+      rem: bt.state === 'Discharging' ? (bt.rem || '31 h') : this.n(bt.consumed, 1) + ' Ah',
+      flowDir: bt.a > 1 ? 'charging' : (bt.a < -1 ? 'discharging' : 'idle'),
+      rows: [
+        { k: 'Voltage', v: this.n(bt.v, 2) + ' V', color: el.ink },
+        { k: 'Current', v: (bt.a >= 0 ? '+' : '') + this.n(bt.a, 1) + ' A', color: el.ink },
+        { k: 'Power', v: Math.round(bt.w) + ' W', color: el.ink },
+        { k: 'Consumed', v: this.n(bt.consumed, 1) + ' Ah', color: el.ink },
+        { k: 'Time remaining', v: bt.state === 'Discharging' ? '31 h' : '—', color: bt.state === 'Discharging' ? el.ink : 'var(--ink3)' },
+        { k: 'Starter battery', v: this.n(bt.starterV, 1) + ' V  alarm', color: 'var(--alarm)' }
+      ]
+    };
+
+    // solar
+    const stageTone = st => (st === 'Fault' ? 'alarm' : (st === 'Off' ? 'dim' : 'ok'));
+    const sol = {
+      total: String(Math.round(d.solar.total)),
+      banks: d.solar.banks.map(k => ({
+        name: k.name, pv: String(Math.round(k.pv)), volts: this.n(k.v, 1), amps: this.n(k.a, 1),
+        stage: k.stage, yield: this.n(k.y, 1), max: String(k.max),
+        color: stale.victron ? 'var(--stale)' : this.tone(stageTone(k.stage)),
+        bd: k.stage === 'Off' ? 'var(--line)' : this.tone(stageTone(k.stage))
+      }))
+    };
+
+    // AC
+    const l2Unpowered = !d.inp.connected;
+    const ac = {
+      total: String(Math.round(d.ac.total)), l1w: String(Math.round(d.ac.l1w)), l2w: String(Math.round(d.ac.l2w)),
+      l1v: this.n(d.ac.l1v, 1), l1a: this.n(d.ac.l1a, 1), l2v: l2Unpowered ? '0.0' : this.n(d.ac.l2v, 1), l2a: l2Unpowered ? '0.0' : this.n(d.ac.l2a, 1),
+      l2Unpowered: l2Unpowered,
+      l2note: l2Unpowered ? 'Unpowered — shore or generator only' : 'Powered by ' + d.inp.source,
+      l2color: l2Unpowered ? 'var(--warn)' : 'var(--ink2)',
+      l2bd: l2Unpowered ? 'var(--warn)' : 'var(--line)',
+      l2bg: l2Unpowered ? this.tint('warn') : 'var(--panel2)',
+      l2ink: l2Unpowered ? 'var(--ink3)' : el.ink
+    };
+    const dc = { w: String(Math.round(d.dc.w)), a: this.n(d.dc.a, 1) };
+
+    const invAlarmNames = { overload: 'Overload', lowBattery: 'Low battery', highTemp: 'High temperature', ripple: 'Ripple' };
+    const inv = {
+      mode: d.inv.mode, state: d.inv.state,
+      color: stale.victron ? 'var(--stale)' : (d.inv.state === 'Fault' ? 'var(--alarm)' : 'var(--ink)'),
+      alarms: Object.keys(invAlarmNames).map(k => {
+        const v = d.inv.alarms[k];
+        const t = v === 'alarm' ? 'alarm' : (v === 'warning' ? 'warn' : 'ok');
+        return { name: invAlarmNames[k], status: v === 'ok' ? 'OK' : (v === 'warning' ? 'Warning' : 'Alarm'),
+          color: this.tone(t), bd: v === 'ok' ? 'var(--line)' : this.tone(t), bg: v === 'ok' ? 'var(--panel2)' : this.tint(t) };
+      })
+    };
+
+    const inp = {
+      source: d.inp.connected ? d.inp.source : 'No input — inverting',
+      total: String(Math.round(d.inp.connected ? d.inp.total : 0)),
+      badge: d.inp.connected ? 'Connected' : 'Not connected',
+      hz: d.inp.connected ? this.n(d.inp.hz, 1) : '—', limit: String(d.inp.limit),
+      color: stale.victron ? 'var(--stale)' : (d.inp.connected ? 'var(--ok)' : 'var(--ink3)'),
+      bd: d.inp.connected ? 'var(--ok)' : 'var(--line)',
+      rows: [
+        { k: 'Total input', v: Math.round(d.inp.connected ? d.inp.total : 0) + ' W' },
+        { k: 'L1 / L2', v: Math.round(d.inp.l1) + ' / ' + Math.round(d.inp.l2) + ' W' },
+        { k: 'Voltage', v: this.n(d.inp.v, 1) + ' V' },
+        { k: 'Frequency', v: this.n(d.inp.hz, 1) + ' Hz' },
+        { k: 'Input current limit', v: d.inp.limit + ' A' }
+      ]
+    };
+
+    // generator (live override > preview > scenario)
+    let gs = d.gen;
+    if (S.genPreview) gs = Object.assign({}, gs, { state: S.genPreview, reason: S.genPreview === 'Running' ? 'Low battery SOC (auto-start)' : gs.reason, timer: 0 });
+    if (S.gen) gs = Object.assign({}, gs, S.gen);
+    const gTone = gs.state === 'Error' ? 'alarm' : (gs.state === 'Running' ? 'ok' : (gs.state === 'Stopped' ? 'dim' : 'warn'));
+    const autoRunning = gs.state === 'Running' && gs.reason && gs.reason.indexOf('auto-start') >= 0;
+    const because = gs.state === 'Stopped' ? 'Last started ' + d.gen.last + '. Auto-start armed at ' + d.gen.startSoc + ' % SOC.'
+      : gs.state === 'Error' ? 'Auto-start requested a run and the generator did not come up.'
+      : 'Running because: ' + (gs.reason || 'Manual') + '.';
+    const g = {
+      state: gs.state, stateLower: gs.state.toLowerCase(), because: because,
+      color: stale.victron ? 'var(--stale)' : this.tone(gTone),
+      anim: (gs.state === 'Running' || gs.state === 'Warming up' || gs.state === 'Cooling down') ? 'pulse 2s infinite' : (gs.state === 'Error' ? 'pulse 1.2s infinite' : 'none'),
+      showTimer: gs.state === 'Running' && gs.timer > 0, timer: this.ms(gs.timer || 0),
+      run: gs.state === 'Stopped' ? '—' : this.hm(gs.run), today: this.hm(d.gen.today),
+      total: String(d.gen.total), isError: gs.state === 'Error', autoRunning: autoRunning,
+      startSoc: String(d.gen.startSoc), stopSoc: String(d.gen.stopSoc),
+      quiet: d.gen.quiet ? 'Active' : 'Not active', quietColor: d.gen.quiet ? 'var(--warn)' : 'var(--ink2)',
+      canStart: gs.state === 'Stopped' || gs.state === 'Error', canStop: gs.state === 'Running' || gs.state === 'Warming up',
+      rows: [
+        { k: 'Current run time', v: gs.state === 'Stopped' ? '—' : this.hm(gs.run) },
+        { k: "Today's run time", v: this.hm(d.gen.today) },
+        { k: 'Total hours', v: d.gen.total + ' h' },
+        { k: 'Last started', v: d.gen.last },
+        { k: 'Timer', v: gs.timer > 0 ? this.ms(gs.timer) + ' left' : '—' }
+      ],
+      previews: ['Stopped', 'Warming up', 'Running', 'Cooling down', 'Error'].map(p => ({
+        label: p, pick: () => this.setState({ genPreview: p, gen: null }),
+        bg: S.genPreview === p ? this.tint('calm') : 'transparent',
+        bd: S.genPreview === p ? 'var(--ink3)' : 'var(--line)',
+        fg: S.genPreview === p ? 'var(--ink)' : 'var(--ink3)'
+      }))
+    };
+
+    // sensors
+    const sensors = d.sensors.map(s => {
+      const down = !!s.down;
+      const battLow = s.batt === 'low';
+      const bd = down ? 'var(--stale)' : (battLow ? 'var(--warn)' : 'var(--line)');
+      return {
+        name: s.name, temp: down ? '—' : this.n(s.t, 1), unit: down ? '' : '°F',
+        color: down ? 'var(--stale)' : (s.t <= 34 ? 'var(--warn)' : 'var(--ink)'),
+        hum: down ? '—' : String(s.h), p: s.p === null ? '—' : this.n(s.p, 1),
+        pillTemp: down ? '—' : this.n(s.t, 1) + '°',
+        pillBg: down ? this.tint('stale') : (battLow ? this.tint('warn') : 'var(--panel)'),
+        dot: down ? 'var(--stale)' : (s.t <= 34 ? 'var(--warn)' : 'var(--ok)'),
+        badge: down ? 'Not reporting' : (battLow ? 'Battery low' : 'Reporting'),
+        badgeColor: down ? 'var(--stale)' : (battLow ? 'var(--warn)' : 'var(--ok)'),
+        bd: bd, batt: down ? 'unknown — paired, no data since 04:12' : (battLow ? 'low — replace soon' : 'good'),
+        battColor: down || battLow ? 'var(--warn)' : 'var(--ink3)'
+      };
+    });
+    const keyTemps = ['Cabin', 'Outside', 'Fridge'].map(nm => {
+      const s = sensors.find(x => x.name === nm);
+      return { name: nm, temp: s.temp, hum: s.hum, color: s.color };
+    });
+
+    // circulation
+    const cs = S.circSaved;
+    const s1 = cs ? { th: Number(cs.s1th), int: Number(cs.s1int), dur: Number(cs.s1dur) } : d.cir.s1;
+    const s2 = cs ? { th: Number(cs.s2th), int: Number(cs.s2int), dur: Number(cs.s2dur) } : d.cir.s2;
+    const stg = d.cir.stage;
+    const cirTone = stale.circ ? 'stale' : (stg === 2 ? 'warn' : (stg === 1 ? 'warn' : 'calm'));
+    const form = S.circForm || { s1th: String(s1.th), s1int: String(s1.int), s1dur: String(s1.dur), s2th: String(s2.th), s2int: String(s2.int), s2dur: String(s2.dur) };
+    const whole = v => /^\d+$/.test(String(v).trim());
+    const badFields = Object.keys(form).filter(k => !whole(form[k]));
+    const cirField = (key, label, unit) => ({
+      label: label, value: form[key], unit: unit,
+      bd: whole(form[key]) ? 'var(--line)' : 'var(--alarm)',
+      set: e => { const v = e.target.value; this.setState(st => ({ circForm: Object.assign({}, form, (function(o){o[key]=v;return o;})({})) })); }
+    });
+    const cir = {
+      temp: stale.circ ? '—' : this.n(d.cir.temp, 1),
+      tempColor: stale.circ ? 'var(--stale)' : (d.cir.temp <= s1.th ? 'var(--warn)' : 'var(--ink)'),
+      lastRead: stale.circ ? 'unknown' : d.cir.lastRead + ' s ago',
+      stage: stale.circ ? (d.health.circ === 'offline' ? 'Controller offline' : 'Controller stale') : (stg === 'none' ? 'None — warm' : 'Stage ' + stg + ' active'),
+      stageColor: this.tone(cirTone), stageBd: cirTone === 'calm' ? 'var(--line)' : this.tone(cirTone), stageBg: this.tint(cirTone),
+      sub: stale.circ ? 'No data from the circulation controller. Values below are the last known settings.'
+        : (stg === 'none' ? 'Above ' + s1.th + ' °F — no circulation needed' : 'Circulating every ' + (stg === 2 ? s2.int : s1.int) + ' min for ' + (stg === 2 ? s2.dur : s1.dur) + ' s'),
+      valve: stale.circ ? 'unknown' : d.cir.valve,
+      last: stale.circ ? 'unknown' : (d.cir.last || 'not since it warmed up'),
+      next: stale.circ ? 'unknown' : (d.cir.next || '—'),
+      err: d.cir.err,
+      stages: [
+        { name: 'Stage 1', th: String(s1.th), int: String(s1.int), dur: String(s1.dur), tag: stg === 1 ? 'ACTIVE' : '', color: stg === 1 ? 'var(--warn)' : 'var(--ink)', bd: stg === 1 ? 'var(--warn)' : 'var(--line)', bg: stg === 1 ? this.tint('warn') : 'var(--panel2)' },
+        { name: 'Stage 2', th: String(s2.th), int: String(s2.int), dur: String(s2.dur), tag: stg === 2 ? 'ACTIVE' : '', color: stg === 2 ? 'var(--warn)' : 'var(--ink)', bd: stg === 2 ? 'var(--warn)' : 'var(--line)', bg: stg === 2 ? this.tint('warn') : 'var(--panel2)' }
+      ],
+      editing: S.circEdit, notEditing: !S.circEdit, disabled: stale.circ, ctlOpacity: stale.circ ? '0.45' : '1',
+      formErr: badFields.length ? 'Whole numbers only — check the highlighted fields.' : null,
+      fields: [
+        cirField('s1th', 'Stage 1 · threshold', '°F'), cirField('s1int', 'Stage 1 · interval', 'min'), cirField('s1dur', 'Stage 1 · duration', 's'),
+        cirField('s2th', 'Stage 2 · threshold', '°F'), cirField('s2int', 'Stage 2 · interval', 'min'), cirField('s2dur', 'Stage 2 · duration', 's')
+      ]
+    };
+
+    // tank heaters
+    const ts = S.tankSaved;
+    const onAt = ts ? Number(ts.onAt) : d.th.onAt, offAt = ts ? Number(ts.offAt) : d.th.offAt;
+    const tform = S.tankForm || { onAt: String(onAt), offAt: String(offAt) };
+    const tnum = v => /^\d+(\.\d)?$/.test(String(v).trim());
+    const tbad = Object.keys(tform).filter(k => !tnum(tform[k]));
+    const tField = (key, label) => ({
+      label: label, value: tform[key], unit: '°F', bd: tnum(tform[key]) ? 'var(--line)' : 'var(--alarm)',
+      set: e => { const v = e.target.value; this.setState({ tankForm: Object.assign({}, tform, (function(o){o[key]=v;return o;})({})) }); }
+    });
+    const th = {
+      temp: stale.tank ? '—' : this.n(d.th.temp, 1),
+      tempColor: stale.tank ? 'var(--stale)' : (d.th.temp <= onAt ? 'var(--warn)' : 'var(--ink)'),
+      state: stale.tank ? 'Unknown' : (d.th.on ? 'Heaters on' : 'Heaters off'),
+      color: stale.tank ? 'var(--stale)' : (d.th.on ? 'var(--warn)' : 'var(--ink)'),
+      bd: stale.tank ? 'var(--stale)' : (d.th.on ? 'var(--warn)' : 'var(--line)'),
+      bg: d.th.on && !stale.tank ? this.tint('warn') : 'var(--panel2)',
+      changed: d.th.changed, onAt: this.n(onAt, 0), offAt: this.n(offAt, 1),
+      t30: d.th.t30h + ' h (' + d.th.t30p + ' %)',
+      events: d.th.events.map(e => ({ time: e.time, what: e.what, temp: e.temp, color: e.what === 'Heaters on' ? 'var(--warn)' : 'var(--ink2)' })),
+      eventsNote: 'Last ' + d.th.events.length + ' of up to 100 stored events.',
+      editing: S.tankEdit, notEditing: !S.tankEdit, disabled: stale.tank, ctlOpacity: stale.tank ? '0.45' : '1',
+      formErr: tbad.length ? 'Use whole numbers (one decimal allowed for the off threshold).' : null,
+      fields: [tField('onAt', 'Turn heaters on at or below'), tField('offAt', 'Turn heaters off above')]
+    };
+
+    // fuel
+    let fstate = d.fu.state, pumpOn = d.fu.pump, mode = d.fu.mode;
+    if (S.pumpOverride === 'on') { fstate = 'Manual'; pumpOn = true; mode = 'Manual'; }
+    if (S.pumpOverride === 'off') { fstate = 'Manual'; pumpOn = false; mode = 'Manual'; }
+    const failsafe = d.fu.state === 'Fail-safe tripped';
+    const descs = {
+      'Idle': 'Full enough. The pump refills automatically below 30 %.',
+      'Pumping': 'Refilling from the main tank. Stops at 90 % or after 3 minutes.',
+      'Waiting to retry (1 h)': 'A refill did not finish. Trying again in an hour.',
+      'Waiting to retry (6 h)': 'Refills keep failing. Check the fuel supply.',
+      'Manual': 'You are controlling the pump. It returns to Auto on its own.',
+      'Fail-safe tripped': 'The pump ran too long and locked out. It needs a power cycle.'
+    };
+    const fTone = failsafe ? 'alarm' : (fstate === 'Pumping' ? 'ok' : (fstate.indexOf('retry') >= 0 ? 'warn' : (stale.fuel ? 'stale' : 'calm')));
+    const fu = {
+      level: this.n(d.fu.level, 1), bar: Math.max(2, Math.min(100, d.fu.level)) + '%',
+      ink: stale.fuel ? 'var(--stale)' : (failsafe ? 'var(--alarm)' : 'var(--ink)'),
+      color: this.tone(fTone), state: fstate, desc: descs[fstate] || '',
+      pump: pumpOn ? 'On' : 'Off', pumpColor: pumpOn ? 'var(--ok)' : 'var(--ink2)',
+      mode: mode, modeColor: mode === 'Manual' ? 'var(--warn)' : 'var(--ink)',
+      failsafe: failsafe, counting: S.pumpLeft > 0, countdown: this.ms(S.pumpLeft),
+      countBar: Math.round((S.pumpLeft / 150) * 100) + '%',
+      disabled: failsafe || stale.fuel, ctlOpacity: (failsafe || stale.fuel) ? '0.4' : '1',
+      onBd: S.pumpLeft > 0 ? 'var(--ok)' : 'var(--line)', onBg: S.pumpLeft > 0 ? this.tint('ok') : 'var(--panel2)',
+      onFg: S.pumpLeft > 0 ? 'var(--ok)' : 'var(--ink)',
+      ctlNote: failsafe ? 'All pump controls are disabled while the fail-safe is tripped.'
+        : 'Every pump command asks for confirmation first, then shows pending until the controller reports back. Manual runs end themselves at 2:30.'
+    };
+
+    // ---- diesel heater manager ----
+    const H = this.heaterBase();
+    const hStale = H.service !== 'online';
+    const hInk = hStale ? 'var(--stale)' : 'var(--ink)';
+    const hDim = H.reachable ? 'var(--ink3)' : 'var(--stale)';
+    const actTone = { 'Minimum': 'calm', 'Warm-up': 'ok', 'Hold': 'ok', 'Manual Override': 'warn', 'Fault Lockout': 'alarm', 'Disabled': 'dim' }[H.activity] || 'calm';
+    const actColor = hStale ? 'var(--stale)' : this.tone(actTone);
+    const hDefaults = { enabled: true, minTemp: '45', hyst: '5', retries: '3', wakeTime: '07:30', wakeTemp: '67', holdLimit: '240', margin: '20' };
+    const hSaved = S.hSaved || hDefaults;
+    const hForm = S.hForm || hSaved;
+    const num = v => Number(String(v).trim());
+    const inRange = (v, lo, hi) => /^\d+(\.\d+)?$/.test(String(v).trim()) && num(v) >= lo && num(v) <= hi;
+    const wakeFloor = (inRange(hForm.minTemp, 35, 70) && inRange(hForm.hyst, 1, 10)) ? num(hForm.minTemp) + num(hForm.hyst) : 46;
+    const hChecks = {
+      minTemp: inRange(hForm.minTemp, 35, 70), hyst: inRange(hForm.hyst, 1, 10), retries: inRange(hForm.retries, 0, 3),
+      wakeTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(hForm.wakeTime).trim()),
+      wakeTemp: inRange(hForm.wakeTemp, wakeFloor, 80), holdLimit: inRange(hForm.holdLimit, 15, 720), margin: inRange(hForm.margin, 0, 120)
+    };
+    const hBad = Object.keys(hChecks).filter(k => !hChecks[k]);
+    const hField = (key, label, hint) => ({
+      label: label, hint: hint, value: String(hForm[key]),
+      bd: hChecks[key] ? 'var(--line)' : 'var(--alarm)',
+      set: e => { const v = e.target.value; this.setState({ hForm: Object.assign({}, hForm, (function(o){o[key]=v;return o;})({})) }); }
+    });
+    const nextThing = H.activity === 'Warm-up' ? 'At ' + this.n(H.plan.target, 0) + ' °F by ' + H.plan.reachBy
+      : H.activity === 'Hold' ? 'At ' + this.n(H.cabin, 0) + ' °F until ' + H.hold.ends
+      : H.activity === 'Manual Override' ? 'Service resumes at ' + H.override.ends
+      : H.activity === 'Fault Lockout' ? 'Nothing will start it until cleared'
+      : H.activity === 'Disabled' ? 'Nothing is protecting the Cabin'
+      : H.planAbsent ? 'Minimum Temperature only'
+      : 'Warm-up at ' + H.plan.start;
+    const calPts = S.hCal || H.calPoints;
+    const ht = {
+      activity: H.activity, since: H.since === 'just now' ? 'just now' : 'since ' + H.since + ' · ' + H.sinceRel, color: actColor,
+      bd: actTone === 'calm' || actTone === 'dim' ? 'var(--line)' : actColor, bg: this.tint(hStale ? 'stale' : actTone),
+      anim: H.activity === 'Fault Lockout' ? 'pulse 2s infinite' : 'none',
+      meaning: {
+        'Minimum': 'Watching the Cabin. The heater starts if it reaches the Minimum Temperature of ' + hSaved.minTemp + ' °F.',
+        'Warm-up': 'Running now to reach the Wake Target in time.',
+        'Hold': 'At the target, keeping it there until the wake time or the Hold Limit.',
+        'Manual Override': 'Someone worked the heater by hand. All control is paused — including the Minimum Temperature — until midnight or until released.',
+        'Fault Lockout': 'The heater failed its Fault Retries. Nothing will start it until a person clears it.',
+        'Disabled': 'Turned off in settings. Nothing is protecting anything.'
+      }[H.activity],
+      next: nextThing,
+      cabin: this.n(H.cabin, 1), cabinSrc: H.cabinSrc === 'unavailable' ? 'Cabin source unavailable' : 'from the ' + H.cabinSrc + ' sensor',
+      cabinColor: hStale ? 'var(--stale)' : (H.cabin <= num(hSaved.minTemp) + 2 ? 'var(--warn)' : 'var(--ink)'),
+      outside: this.n(H.outside, 1), intake: this.n(H.intake, 1), panel: this.n(H.panel, 1),
+      running: H.on ? 'Running' : 'Off', runColor: hStale ? 'var(--stale)' : (H.on ? 'var(--ok)' : 'var(--ink2)'),
+      run: H.run, mode: H.mode, volts: this.n(H.volts, 1),
+      level: 'Heat Level ' + H.level,
+      steps: [1, 2, 3, 4].map(i => ({ on: H.on && i <= H.level, bg: (H.on && i <= H.level) ? (hStale ? 'var(--stale)' : 'var(--ok)') : 'var(--panel2)', bd: (H.on && i <= H.level) ? (hStale ? 'var(--stale)' : 'var(--ok)') : 'var(--line)' })),
+      reachable: H.reachable, readingNote: H.reachable ? 'live' : 'last reading — heater unreachable',
+      readingColor: H.reachable ? 'var(--ink3)' : 'var(--stale)',
+      fault: H.fault === 99 ? 'No fault' : 'Fault code ' + H.fault,
+      faultColor: H.fault === 99 ? 'var(--ink2)' : 'var(--alarm)',
+      lastFault: 'Last fault code ' + H.lastFault,
+      hasPlan: !H.planAbsent && !!H.plan, planAbsent: H.planAbsent,
+      planUnreachable: !!H.plan && H.plan.reachable === false,
+      plan: H.plan ? [
+        { k: 'Starts', v: H.plan.start }, { k: 'Reach ' + this.n(H.plan.target, 0) + ' °F by', v: H.plan.reachBy },
+        { k: 'Wake Target', v: H.plan.wake + ' · ' + this.n(H.plan.target, 0) + ' °F' },
+        { k: 'Heat Level cap', v: 'Heat Level ' + H.plan.cap },
+        { k: 'Estimated fuel', v: this.n(H.plan.fuel, 2) + ' gal' },
+        { k: 'Extra learning margin', v: H.plan.margin ? 'yes' : 'no' }
+      ] : [],
+      hasHold: !!H.hold, holdRows: H.hold ? [{ k: 'Started', v: H.hold.start }, { k: 'Ends (Hold Limit ' + H.hold.limit + ' min)', v: H.hold.ends }] : [],
+      hasOverride: !!H.override, overrideEnds: H.override ? H.override.ends : '',
+      isLockout: H.activity === 'Fault Lockout', retries: H.retries + ' of ' + hSaved.retries + ' used',
+      inRetry: !!H.nextRetry, retryLine: H.nextRetry ? 'Fault Retry ' + H.retries + ' of ' + hSaved.retries + ', next attempt ' + H.nextRetry : '',
+      clockBad: !H.clock, hasError: !!H.error, errorMsg: H.error ? H.error.msg : '', errorAt: H.error ? H.error.at : '',
+      away: H.away, awayLabel: H.away ? 'Away is on' : 'Away is off', awayCta: H.away ? 'Turn Away off…' : 'Turn Away on…',
+      enabled: H.enabled, rationing: H.kind === 'rationing',
+      sender: this.n(H.sender, 1), pump: H.pump,
+      gallons: H.gallons === null ? null : this.n(H.gallons, 2),
+      gallonsEmpty: calPts >= 2 ? 'Calibrating…' : 'Not available yet — ' + calPts + ' Fuel Calibration point' + (calPts === 1 ? '' : 's') + ' of 2 needed around the current Sender Level',
+      depth: H.depth === null ? '—' : this.n(H.depth, 1),
+      consumed: this.n(S.hFuelReset ? 0 : H.consumed, 2), consumedSince: S.hFuelReset ? 'just now' : H.consumedSince,
+      calPoints: String(calPts), factor: this.n(H.factor, 2),
+      canMeasure: !(H.pump === 'Pumping' || H.pump === 'Unknown'),
+      modelLearned: H.model.warmups >= 5,
+      modelHead: H.model.warmups >= 5 ? H.model.warmups + ' Warm-ups learned' : H.model.warmups + ' Warm-ups learned',
+      modelNote: H.model.warmups >= 5 ? 'The Heat Model is fitted and starting on its own estimates.'
+        : 'Until it has learned 5 Warm-ups it deliberately starts an hour earlier than it needs to.',
+      modelRows: [
+        { k: 'History', v: H.model.minutes + ' min' },
+        { k: 'Last fitted', v: H.model.lastFit || 'not yet' },
+        { k: 'Loss per minute', v: H.model.loss === null ? 'not learned' : this.n(H.model.loss, 2) + ' °F' },
+        { k: 'Start delay', v: H.model.delay === null ? 'not learned' : H.model.delay + ' s' }
+      ],
+      stale: hStale, ink: hInk, dim: hDim,
+      staleBanner: H.service === 'offline'
+        ? 'Heater manager offline — nothing is controlling the heater. There is no fallback: take over in the heater’s own phone app.'
+        : 'Heater manager stale — no status for over 150 s. Values below are the last received.',
+      disabled: hStale, ctlOpacity: hStale ? '0.45' : '1',
+      editing: !!S.hEdit, notEditing: !S.hEdit,
+      formErr: hBad.length ? (hBad.indexOf('wakeTemp') >= 0 ? 'Wake Target temperature must be at least Minimum Temperature + Hysteresis (' + wakeFloor + ' °F) and at most 80 °F.' : 'Check the highlighted fields — each has its own range.') : null,
+      enabledOn: hForm.enabled !== false,
+      fields: [
+        hField('minTemp', 'Minimum Temperature', '35–70 °F'),
+        hField('hyst', 'Hysteresis', '1–10 °F'),
+        hField('retries', 'Fault Retries', '0–3'),
+        hField('wakeTime', 'Wake Target time', 'HH:mm Mountain'),
+        hField('wakeTemp', 'Wake Target temperature', 'at least ' + wakeFloor + ' °F, at most 80'),
+        hField('holdLimit', 'Hold Limit', '15–720 min'),
+        hField('margin', 'Warm-up Margin', '0–120 min')
+      ],
+      kinds: [['minimum', 'Minimum'], ['warmup', 'Warm-up'], ['hold', 'Hold'], ['override', 'Override'], ['lockout', 'Lockout'], ['retry', 'Retry 2/3'], ['unreachable', 'Unreachable'], ['stale', 'Stale'], ['offline', 'Offline'], ['away', 'Away'], ['rationing', 'Rationing'], ['disabled', 'Disabled'], ['noclock', 'No clock'], ['unreachable-target', 'Target short'], ['error', 'Refused']].map(([id, label]) => ({
+        label: label, pick: () => this.setState({ hKind: id, hReleased: false, hCleared: false, hHoldEnded: false, hAway: null, hEdit: false, hForm: null }),
+        bg: (S.hKind || 'minimum') === id ? 'var(--panel2)' : 'transparent',
+        bd: (S.hKind || 'minimum') === id ? 'var(--ink3)' : 'var(--line)',
+        fg: (S.hKind || 'minimum') === id ? 'var(--ink)' : 'var(--ink3)'
+      })),
+      events: [
+        { t: '6:04 AM', s: 'Reached the target at 6:04 AM, on time', c: 'var(--ok)' },
+        { t: '5:10 AM', s: 'Warm-up started · Heat Level 4', c: 'var(--ink2)' },
+        { t: '4:58 AM', s: 'Heater commanded on at Heat Level 4', c: 'var(--ink2)' },
+        { t: '1:12 AM', s: 'Cabin source changed to the Panel sensor', c: 'var(--warn)' },
+        { t: '9:44 PM', s: 'Fuel measurement recorded · 18.4 cm', c: 'var(--ink2)' },
+        { t: '8:02 PM', s: 'Settings changed · Wake Target 67 °F at 7:30 AM', c: 'var(--ink2)' },
+        { t: '7:39 PM', s: 'Heater manager enabled', c: 'var(--ink2)' }
+      ]
+    };
+
+    // alerts
+    const alerts = [];
+    const push = (label, detail, t) => alerts.push({ label: label, detail: detail, c: this.tone(t), bd: this.tone(t), bg: this.tint(t), anim: t === 'alarm' ? 'pulse 2s infinite' : 'none' });
+    if (bt.starterAlarm) push('Starter battery', '0.0 V — alarm standing', 'alarm');
+    if (failsafe) push('Fuel pump fail-safe', 'power-cycle the controller', 'alarm');
+    Object.keys(d.inv.alarms).forEach(k => { if (d.inv.alarms[k] !== 'ok') push('Inverter ' + invAlarmNames[k].toLowerCase(), d.inv.alarms[k], d.inv.alarms[k] === 'alarm' ? 'alarm' : 'warn'); });
+    if (stale.victron) push('Victron system', agoText('victron'), 'stale');
+    if (stale.circ) push('Circulation controller', agoText('circ'), 'stale');
+    if (stale.tank) push('Tank heater controller', agoText('tank'), 'stale');
+    if (stale.fuel) push('Fuel pump controller', agoText('fuel'), 'stale');
+    d.sensors.forEach(s => { if (s.batt === 'low') push(s.name, 'sensor battery low', 'warn'); if (s.down) push(s.name, 'paired, not reporting', 'warn'); });
+    if (d.cir.err) push('Circulation', d.cir.err, 'warn');
+    if (H.activity === 'Manual Override') push('Manual Override', 'nothing protects the Minimum Temperature', 'warn');
+    if (H.activity === 'Fault Lockout') push('Heater Fault Lockout', 'retries used — clear it to restart', 'alarm');
+    if (!H.enabled) push('Heater manager disabled', 'Cabin is unprotected', 'warn');
+    if (ht.rationing) push('Rationing', 'Aux Tank can’t be refilled', 'warn');
+    if (!H.reachable) push('Heater unreachable', 'showing last readings', 'warn');
+    if (hStale) push('Heater manager', H.service === 'offline' ? 'offline — no control' : 'stale — over 150 s', 'stale');
+
+    const sourceDefs = [
+      { key: 'victron', name: 'Victron system', detail: 'Battery, solar, inverter, AC and generator control' },
+      { key: 'circ', name: 'Circulation controller', detail: 'Water line freeze protection valve' },
+      { key: 'tank', name: 'Tank heater controller', detail: 'Holding tank heater relay' },
+      { key: 'fuel', name: 'Fuel pump controller', detail: 'Aux tank transfer pump' },
+      { key: 'heater', name: 'Diesel heater manager', detail: 'Minimum Temperature, Warm-up Plan and Hold' }
+    ];
+    d.health.heater = H.service;
+    const sources = sourceDefs.map(s => {
+      const st = d.health[s.key];
+      const t = st === 'online' ? 'ok' : (st === 'stale' ? 'stale' : 'alarm');
+      return { name: s.name, detail: s.detail, status: st === 'online' ? 'Online' : (st === 'stale' ? 'Stale' : 'Offline'),
+        color: this.tone(t), bd: st === 'online' ? 'var(--line)' : this.tone(t), ago: agoText(s.key),
+        pillBg: st === 'online' ? 'var(--panel)' : this.tint(t),
+        anim: st === 'offline' ? 'pulse 2s infinite' : 'none' };
+    });
+
+    // nav + scenarios
+    const navDefs = [
+      ['overview', 'Overview'], ['phone', 'Phone view'], ['power', 'Power'], ['generator', 'Generator'],
+      ['temps', 'Temperatures'], ['freeze', 'Freeze protection'], ['fuel', 'Heater fuel'], ['heater', 'Diesel heater'], ['health', 'System health']
+    ];
+    const navAlarm = { power: bt.starterAlarm ? 'alarm' : null, fuel: failsafe ? 'alarm' : null, health: (stale.victron || stale.circ || stale.tank || stale.fuel) ? 'stale' : null, freeze: d.cir.err ? 'warn' : null, temps: 'warn' };
+    const nav = navDefs.map(([id, label]) => ({
+      label: label, go: this.go(id),
+      bg: S.screen === id ? 'var(--panel2)' : 'transparent',
+      bd: S.screen === id ? 'var(--line)' : 'transparent',
+      fg: S.screen === id ? 'var(--ink)' : 'var(--ink2)',
+      fw: S.screen === id ? '600' : '400',
+      dot: navAlarm[id] ? this.tone(navAlarm[id]) : 'transparent'
+    }));
+    const scDefs = [['night', 'Night · shore'], ['cold', 'Cold morning'], ['offline', 'Source offline'], ['failsafe', 'Pump fail-safe']];
+    const scenarios = scDefs.map(([id, label]) => ({
+      label: label, pick: this.pickScenario(id),
+      bg: S.scenario === id ? 'var(--panel2)' : 'transparent',
+      bd: S.scenario === id ? 'var(--ink3)' : 'var(--line)',
+      fg: S.scenario === id ? 'var(--ink)' : 'var(--ink3)'
+    }));
+
+    // dialog
+    const D = S.dlg;
+    const dlg = D ? {
+      title: D.phase === 'failed' ? 'Not applied' : D.title,
+      titleColor: D.phase === 'failed' ? 'var(--alarm)' : 'var(--ink)',
+      msg: D.phase === 'pending' ? (D.pendingMsg || 'Waiting for the controller to confirm.') : D.msg,
+      showOptions: D.phase === 'options', options: (D.options || []).map(o => ({ label: o.label, note: o.note, pick: () => this.openDlg(Object.assign({}, D, { phase: 'confirm', secs: o.secs, durLabel: o.label, title: D.confirmTitle, msg: o.confirmMsg })) })),
+      pending: D.phase === 'pending', pendingLabel: D.pendingLabel || 'Sending command…',
+      failed: D.phase === 'failed', failMsg: D.failMsg,
+      showInput: D.phase === 'confirm' && !!D.showInput, inputLabel: D.inputLabel, inputUnit: D.inputUnit,
+      showConfirm: D.phase === 'confirm', showClose: D.phase === 'failed',
+      cta: D.cta || 'Confirm',
+      ctaBd: D.tone === 'alarm' ? 'var(--alarm)' : 'var(--ok)',
+      ctaBg: D.tone === 'alarm' ? this.tint('alarm') : this.tint('ok'),
+      ctaFg: D.tone === 'alarm' ? 'var(--alarm)' : 'var(--ok)'
+    } : {};
+
+    return {
+      theme: S.theme, themeLabel: S.theme === 'dark' ? 'Light theme' : 'Dark theme',
+      toggleTheme: () => this.setState(s => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
+      clock: S.scenario === 'cold' ? '07:31' : (S.scenario === 'night' ? '01:47' : '06:44'),
+      tempStripRef: this.tempStripRef, tempDragStart: this.tempDragStart,
+      tempCursor: S.tempDragging ? 'grabbing' : 'grab',
+      nav: nav, scenarios: scenarios, alerts: alerts, hasAlerts: alerts.length > 0, sources: sources,
+      isOverview: S.screen === 'overview', isPhone: S.screen === 'phone', isPower: S.screen === 'power',
+      isGen: S.screen === 'generator', isTemps: S.screen === 'temps', isFreeze: S.screen === 'freeze',
+      isFuel: S.screen === 'fuel', isHealth: S.screen === 'health', isHeater: S.screen === 'heater',
+      goHeater: this.go('heater'), ht: ht,
+      hEdit: () => this.setState({ hEdit: true, hForm: null }),
+      hCancel: () => this.setState({ hEdit: false, hForm: null }),
+      hSave: () => { if (hBad.length) return; this.openDlg({ kind: 'hSettings', phase: 'confirm', title: 'Save heater settings?', cta: 'Save settings', tone: 'ok', pendingLabel: 'Sending to the heater manager…', msg: 'Minimum Temperature ' + hForm.minTemp + ' °F with ' + hForm.hyst + ' °F Hysteresis. Wake Target ' + hForm.wakeTemp + ' °F at ' + hForm.wakeTime + ', Warm-up Margin ' + hForm.margin + ' min, Hold Limit ' + hForm.holdLimit + ' min, ' + hForm.retries + ' Fault Retries. Settings are all-or-nothing.' }); },
+      hDisable: () => this.openDlg({ kind: 'hDisable', phase: 'confirm', title: 'Turn the heater manager off?', cta: 'Turn off', tone: 'alarm', pendingLabel: 'Disabling…', msg: 'Nothing will then protect the Minimum Temperature — no Warm-up, no Hold, and the Cabin can fall as cold as the weather takes it. The heater itself stays reachable in its own app.' }),
+      hRelease: () => this.openDlg({ kind: 'hRelease', phase: 'confirm', title: 'Release the Manual Override?', cta: 'Release', tone: 'ok', pendingLabel: 'Releasing — up to 35 s…', msg: 'The service takes the heater over as it finds it and Minimum Temperature protection resumes immediately.' }),
+      hClear: () => this.openDlg({ kind: 'hClear', phase: 'confirm', title: 'Clear the Fault Lockout?', cta: 'Clear lockout', tone: 'alarm', pendingLabel: 'Clearing — up to 35 s…', msg: 'Check the heater first: it stopped itself after ' + hSaved.retries + ' Fault Retries, and clearing lets the service try to start it again.' }),
+      hEndHold: () => this.openDlg({ kind: 'hEndHold', phase: 'confirm', title: 'End the Hold?', cta: 'End Hold', tone: 'alarm', pendingLabel: 'Ending the Hold…', msg: 'The heater stops holding the target. Minimum Temperature protection carries on.' }),
+      hAwayToggle: () => this.openDlg({ kind: 'hAway', awayNow: H.away, phase: 'confirm', title: H.away ? 'Turn Away off?' : 'Turn Away on?', cta: H.away ? 'Turn Away off' : 'Turn Away on', tone: H.away ? 'ok' : 'alarm', pendingLabel: 'Updating…', msg: H.away ? 'Warm-up and Hold come back, starting with the next Wake Target.' : 'Only the Minimum Temperature is kept. This ends any Warm-up or Hold now in progress.' }),
+      hMeasure: () => this.openDlg({ kind: 'hMeasure', phase: 'confirm', title: 'Record a fuel measurement', cta: 'Record measurement', tone: 'ok', pendingLabel: 'Recording…', showInput: true, inputLabel: 'Fuel Depth, measured from the Aux Tank’s inside bottom', inputUnit: 'cm', msg: 'Two Fuel Calibration points around the current Sender Level (' + this.n(H.sender, 1) + ' %) are needed before Aux Tank gallons appear.' }),
+      hResetFuel: () => this.openDlg({ kind: 'hResetFuel', phase: 'confirm', title: 'Reset Fuel Consumed?', cta: 'Reset', tone: 'alarm', pendingLabel: 'Resetting…', msg: 'The count starts over from now. The current figure of ' + ht.consumed + ' gal is not kept.' }),
+      hToggle: () => this.openDlg({ kind: H.on ? 'hHeaterOff' : 'hHeaterOn', level: H.level, phase: 'confirm',
+        title: H.on ? 'Turn the heater off?' : 'Turn the heater on?', cta: H.on ? 'Turn off' : 'Turn on', tone: H.on ? 'alarm' : 'ok',
+        pendingLabel: 'Commanding the heater — up to 35 s…',
+        msg: H.on ? 'Working the heater by hand starts a Manual Override: the service pauses all control, including Minimum Temperature protection, until midnight or until you release it.'
+          : 'This runs the heater at Heat Level ' + H.level + ' now and starts a Manual Override — the service pauses all control, including Minimum Temperature protection, until midnight or until you release it.' }),
+      hToggleLabel: H.on ? 'Turn off' : 'Turn on',
+      hToggleBd: H.on ? 'var(--line)' : 'var(--ok)',
+      hToggleBg: H.on ? 'var(--panel2)' : this.tint('ok'),
+      hToggleFg: H.on ? 'var(--ink)' : 'var(--ok)',
+      hLevels: [1, 2, 3, 4].map(i => ({
+        label: String(i),
+        bd: H.level === i ? (H.on ? 'var(--ok)' : 'var(--ink3)') : 'var(--line)',
+        bg: H.level === i ? (H.on ? this.tint('ok') : 'var(--panel2)') : 'transparent',
+        fg: H.level === i ? (H.on ? 'var(--ok)' : 'var(--ink)') : 'var(--ink3)',
+        pick: () => { if (hStale) return; this.openDlg({ kind: 'hLevel', level: i, phase: 'confirm', title: 'Set Heat Level ' + i + '?', cta: 'Set Heat Level ' + i, tone: 'ok', pendingLabel: 'Commanding the heater — up to 35 s…', msg: 'Setting the Heat Level by hand starts a Manual Override: the service pauses all control, including Minimum Temperature protection, until midnight or until you release it.' }); }
+      })),
+      hWarmupOn: S.hWarmup !== false,
+      hWarmupLabel: S.hWarmup === false ? 'Wake Warm-up off' : 'Wake Warm-up on',
+      hWarmupBd: S.hWarmup === false ? 'var(--line)' : 'var(--ok)',
+      hWarmupBg: S.hWarmup === false ? 'var(--panel2)' : this.tint('ok'),
+      hWarmupFg: S.hWarmup === false ? 'var(--ink2)' : 'var(--ok)',
+      hWarmupToggle: () => this.openDlg({ kind: 'hWarmup', onNow: S.hWarmup !== false, phase: 'confirm',
+        title: S.hWarmup === false ? 'Turn Wake Warm-up on?' : 'Turn Wake Warm-up off?',
+        cta: S.hWarmup === false ? 'Turn on' : 'Turn off', tone: S.hWarmup === false ? 'ok' : 'alarm',
+        pendingLabel: 'Sending to the heater manager…',
+        msg: S.hWarmup === false ? 'The service builds a Warm-up Plan again for the next Wake Target at ' + hSaved.wakeTime + ', starting as late as the Heat Model allows.'
+          : 'No Warm-up and no Hold: the Cabin will be whatever the Minimum Temperature of ' + hSaved.minTemp + ' °F leaves it at in the morning. Minimum Temperature protection carries on.' }),
+      hWakeValue: S.hWakeEdit ? (S.hWakeDraft === undefined ? String(hSaved.wakeTime) : S.hWakeDraft) : String(hSaved.wakeTime),
+      hWakeEditing: !!S.hWakeEdit, hWakeNotEditing: !S.hWakeEdit,
+      hWakeStart: () => this.setState({ hWakeEdit: true, hWakeDraft: String(hSaved.wakeTime) }),
+      hWakeSet: e => { const v = e.target.value; this.setState({ hWakeDraft: v }); },
+      hWakeCancel: () => this.setState({ hWakeEdit: false, hWakeDraft: undefined }),
+      hWakeSave: () => this.openDlg({ kind: 'hWake', phase: 'confirm', title: 'Change the Wake Target time?', cta: 'Save time', tone: 'ok', pendingLabel: 'Sending to the heater manager…', msg: 'The next Warm-up Plan is rebuilt around the new wake time, starting as late as the Heat Model allows.' }),
+      hDepthValue: S.hDepth || '',
+      hDepthSet: e => { const v = e.target.value; this.setState({ hDepth: v }); },
+      goGen: this.go('generator'), goFreeze: this.go('freeze'), goFuel: this.go('fuel'), goTemps: this.go('temps'), goHealth: this.go('health'),
+      el: el, b: b, sol: sol, ac: ac, dc: dc, inv: inv, inp: inp, g: g, cir: cir, th: th, fu: fu,
+      sensors: sensors, keyTemps: keyTemps,
+      flow: (function(self){
+        const dashH = (on, dir, tone) => ({ line: on ? tone : 'var(--line)', anim: on ? (dir === 'right' ? 'flowR 1.4s linear infinite' : 'flow 1.4s linear infinite') : 'none' });
+        const srcOn = d.inp.connected && d.inp.total > 0;
+        const solOn = d.solar.total > 0;
+        const charging = bt.a > 1, discharging = bt.a < -1;
+        const inp2 = dashH(srcOn, 'right', 'var(--ok)');
+        const out2 = dashH(d.ac.total > 0, 'right', 'var(--ink3)');
+        const bat2 = dashH(charging || discharging, charging ? 'left' : 'right', charging ? 'var(--ok)' : 'var(--ink)');
+        const pv2 = dashH(solOn, 'left', 'var(--ok)');
+        return {
+          solBd: solOn ? 'var(--ok)' : 'var(--line)', solBg: solOn ? self.tint('ok') : 'var(--panel2)', solFg: solOn ? 'var(--ok)' : 'var(--ink3)',
+          srcBd: d.inp.connected ? 'var(--ok)' : 'var(--line)', srcBg: d.inp.connected ? self.tint('ok') : 'var(--panel2)', srcFg: d.inp.connected ? 'var(--ok)' : 'var(--ink3)',
+          inLine: inp2.line, inAnim: inp2.anim,
+          outLine: out2.line, outAnim: out2.anim,
+          battLine: bat2.line, battAnim: bat2.anim,
+          battRiser: (charging || discharging) ? (charging ? 'flowD 1.6s linear infinite' : 'flowU 1.6s linear infinite') : 'none',
+          dcLine: d.dc.w > 0 ? 'var(--ink3)' : 'var(--line)',
+          dcAnim: d.dc.w > 0 ? 'flowD 1.6s linear infinite' : 'none',
+          pvLine: pv2.line, pvAnim: pv2.anim,
+          busLine: (srcOn || solOn || charging || discharging) ? (charging ? 'var(--ok)' : 'var(--ink3)') : 'var(--line)',
+          busAnim: (srcOn || solOn || charging || discharging) ? (charging ? 'flowD 1.6s linear infinite' : 'flowU 1.6s linear infinite') : 'none',
+          battBd: charging ? 'var(--ok)' : 'var(--line)', battBg: charging ? self.tint('ok') : 'var(--panel2)', battFg: charging ? 'var(--ok)' : el.ink
+        };
+      })(this),
+      dlgOpen: !!D, dlg: dlg, closeDlg: this.closeDlg, confirmDlg: this.confirmDlg, toast: S.toast,
+      openStart: () => this.openDlg({
+        kind: 'genStart', phase: 'options', title: 'Start the generator', msg: 'Choose how long it should run. The generator warms up before it takes load.',
+        confirmTitle: 'Start the generator?', cta: 'Start generator', tone: 'ok', pendingLabel: 'Starting…',
+        options: [
+          { label: 'Until I stop it', note: '· no timer', secs: 0, confirmMsg: 'It will run until you stop it, or until auto-start logic stops it at ' + d.gen.stopSoc + ' % SOC.' },
+          { label: '30 minutes', note: '', secs: 1800, confirmMsg: 'It will run for 30 minutes and then stop itself.' },
+          { label: '1 hour', note: '', secs: 3600, confirmMsg: 'It will run for 1 hour and then stop itself.' },
+          { label: '2 hours', note: '', secs: 7200, confirmMsg: 'It will run for 2 hours and then stop itself.' }
+        ]
+      }),
+      openStop: () => this.openDlg({
+        kind: 'genStop', phase: 'confirm', title: 'Stop the generator?', cta: 'Stop generator', tone: 'alarm', pendingLabel: 'Stopping…',
+        msg: autoRunning
+          ? 'This generator was started by auto-start, not by you. Stopping may not hold: while the battery is under ' + d.gen.stopSoc + ' % the system can start it again. It will cool down for about a minute before it shuts off.'
+          : 'It will cool down for about a minute, then shut off. Anything on L2 loses power when it does.'
+      }),
+      editCirc: () => this.setState({ circEdit: true, circForm: null }),
+      cancelCirc: () => this.setState({ circEdit: false, circForm: null }),
+      saveCirc: () => { if (badFields.length) return; this.openDlg({ kind: 'circSave', phase: 'confirm', title: 'Save circulation settings?', cta: 'Save settings', tone: 'ok', pendingLabel: 'Writing to the controller…', msg: 'Stage 1 at or below ' + form.s1th + ' °F, every ' + form.s1int + ' min for ' + form.s1dur + ' s. Stage 2 at or below ' + form.s2th + ' °F, every ' + form.s2int + ' min for ' + form.s2dur + ' s.' }); },
+      editTank: () => this.setState({ tankEdit: true, tankForm: null }),
+      cancelTank: () => this.setState({ tankEdit: false, tankForm: null }),
+      saveTank: () => { if (tbad.length) return; this.openDlg({ kind: 'tankSave', phase: 'confirm', title: 'Save heater thresholds?', cta: 'Save thresholds', tone: 'alarm', pendingLabel: 'Writing to the controller…', msg: 'Heaters on at or below ' + tform.onAt + ' °F, off above ' + tform.offAt + ' °F. Saving briefly switches the heaters off while the controller restarts — expect a few seconds with no heat.' }); },
+      pumpOn: () => { if (fu.disabled) return; this.openDlg({ kind: 'pumpOn', phase: 'confirm', title: 'Run the pump manually?', cta: 'Pump ON', tone: 'ok', pendingLabel: 'Starting the pump…', msg: 'The pump runs for at most 2 min 30 s and then turns itself off. Watch the aux tank level — it stops the automatic logic until you return to Auto.' }); },
+      pumpOff: () => { if (fu.disabled) return; this.openDlg({ kind: 'pumpOff', phase: 'confirm', title: 'Turn the pump off?', cta: 'Pump OFF', tone: 'alarm', pendingLabel: 'Stopping the pump…', msg: 'The pump stops and stays off until you return it to Auto.' }); },
+      pumpAuto: () => { if (fu.disabled) return; this.openDlg({ kind: 'pumpAuto', phase: 'confirm', title: 'Return to Auto?', cta: 'Return to Auto', tone: 'ok', pendingLabel: 'Handing back to the controller…', msg: 'The controller takes over again: it refills below 30 % and stops at 90 %.' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

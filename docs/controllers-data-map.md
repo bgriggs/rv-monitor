@@ -142,7 +142,7 @@ Runs the HLN Aerolyn 4000 diesel heater overnight. It keeps the Cabin above a Mi
 
 **The dashboard never talks to the heater's Tuya controller.** The service commands the heater itself and treats any change it didn't make as a Manual Override, so a second controller would fight it. Every heater control goes through the topics below.
 
-**Broker:** Mosquitto on `rv-server:1883`, anonymous, installed alongside the service. The service's client ID is `diesel-heater-<machine>`, so the dashboard must use a different one.
+**Broker:** Mosquitto on `rv-server:1883`, anonymous, installed alongside the service. rv-monitor shares that host, so it connects on `127.0.0.1`. The service's client IDs are `diesel-heater-<machine>` here, `diesel-heater-cerbo-<machine>` on the Cerbo and `diesel-heater-pump-<machine>` on the pump ESP32 (§3). The dashboard must differ from all three: a collision knocks the service off whichever broker it collides on, and two of those are how it heats the RV.
 
 | Topic | Dir | Retained | QoS | Payload |
 |---|---|---|---|---|
@@ -199,7 +199,7 @@ A retained `config/set` or `command` left on the broker is refused and cleared w
 | `clearFaultLockout` | — | Ends a Fault Lockout with a fresh set of Fault Retries |
 | `endHold` | — | Ends the current Hold |
 | `setAway` | `{"away": bool}` | Away protects only the Minimum Temperature; turning it on ends any Warm-up or Hold |
-| `recordFuelMeasurement` | `{"fuelDepthCm": number}` | Adds a Fuel Calibration point: Fuel Depth measured from the Aux Tank's inside bottom, paired with the last minute's mean Sender Level. Refused while the Transfer Pump is filling or unknown. |
+| `recordFuelMeasurement` | `{"fuelDepthCm": number}` | Adds a Fuel Calibration point: Fuel Depth measured from the Aux Tank's inside bottom, paired with the last minute's mean Sender Level. The depth must be above 0 and at most 24 cm (the tank is 24.1 cm outside). Refused while the Transfer Pump is filling or unknown, if it ran at all in the last minute, or if that minute carried fewer than 10 Sender Level reports. |
 | `resetFuelConsumed` | — | Starts a new Fuel Consumed count |
 
 A command that doesn't apply (no override to release, no Hold to end) fails with an `error` rather than doing nothing silently.
@@ -208,6 +208,10 @@ A command that doesn't apply (no override to release, no Hold to end) fails with
 
 **Dashboard notes**
 - **Stale** if `now - status.asOf > 150 s`. **Offline** if `availability == offline`. When the service is down nothing controls the heater: the user takes over in the Smart Life app (by design, no fallback).
+- The status carries **no settings**: they are on the retained `config` topic, and a client needs both.
+- Both result topics go out at **QoS 0** and aren't retained, so a result can be lost. A missing one means the outcome is **unknown**, not failed — re-read the retained `config` and `status` before saying anything to the user. The `config/set/result` carries the settings in force afterwards, so there's no need to wait for the retained topic.
+- `recordFuelMeasurement` and `resetFuelConsumed` are answered at once. The other four go through the control loop, which may be mid heater command; the service gives up on one after **30 s** and answers `success: false`.
+- **Its history** is SQLite at `/var/lib/diesel-heater/diesel-heater.db` (WAL, `PRAGMA user_version = 1`): table `samples`, one row a minute of every input, and table `events`, every event with an `id`, both kept forever and spelled as the status and events spell them. Since `events` isn't retained on the broker, this is the only way to show recent activity after a dashboard restart. Open it **read-only**, and do without it if the version isn't 1.
 - A **Manual Override** (someone used the heater's own controls or the app) pauses all control, including the Minimum Temperature, until midnight Mountain Time or `releaseOverride`. Show it prominently, with its end time.
 - A **Fault Lockout** means the heater failed its Fault Retries; nothing starts it until `clearFaultLockout`. Suggest checking the heater before clearing.
 - `heater.reachable == false` means the service can't reach the WiFi controller; the rest of the heater fields are its last reading.
