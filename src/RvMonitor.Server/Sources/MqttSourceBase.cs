@@ -71,6 +71,13 @@ public abstract class MqttSourceBase(
 
     protected virtual TimeSpan TickInterval => TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// Whether a message arriving is enough to call this source live. The Cerbo overrides it: until its
+    /// full publish has landed we hold only a fraction of its values, and a half-filled dashboard must
+    /// not present itself as a complete one.
+    /// </summary>
+    protected virtual bool CountsAsLive => true;
+
     /// <summary>Publishes a command. Returns false when the broker is not connected, so callers can say so.</summary>
     public async Task<bool> PublishAsync(
         string topic,
@@ -130,7 +137,11 @@ public abstract class MqttSourceBase(
             {
                 try
                 {
-                    Tracker.MessageReceived(SourceKey);
+                    if (CountsAsLive)
+                    {
+                        Tracker.MessageReceived(SourceKey);
+                    }
+
                     await OnMessageAsync(
                         e.ApplicationMessage.Topic,
                         e.ApplicationMessage.ConvertPayloadToString() ?? string.Empty,

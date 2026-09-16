@@ -1,0 +1,460 @@
+/* Design tokens and primitives from docs/design_handoff_rv_dashboard/README.md.
+   Fonts are self-hosted: the RV is often off-grid, where Google Fonts would never load. */
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/InstrumentSans-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/InstrumentSans-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/InstrumentSans-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/InstrumentSans-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/JetBrainsMono-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/JetBrainsMono-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/JetBrainsMono-700.woff2') format('woff2');
+}
+
+:root {
+  --bg: oklch(0.155 0.008 250);
+  --panel: oklch(0.205 0.009 250);
+  --panel2: oklch(0.245 0.010 250);
+  --line: oklch(0.31 0.012 250);
+  --ink: oklch(0.95 0.005 250);
+  --ink2: oklch(0.745 0.010 250);
+  --ink3: oklch(0.58 0.012 250);
+  --ok: oklch(0.80 0.105 175);
+  --warn: oklch(0.83 0.135 78);
+  --alarm: oklch(0.70 0.175 22);
+  --stale: oklch(0.72 0.075 300);
+  --shadow: 0 1px 0 oklch(1 0 0 / 0.04) inset;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --bg: oklch(0.965 0.004 250);
+  --panel: oklch(1 0 0);
+  --panel2: oklch(0.955 0.005 250);
+  --line: oklch(0.88 0.008 250);
+  --ink: oklch(0.24 0.010 250);
+  --ink2: oklch(0.46 0.012 250);
+  --ink3: oklch(0.60 0.012 250);
+  --ok: oklch(0.55 0.105 175);
+  --warn: oklch(0.62 0.135 68);
+  --alarm: oklch(0.55 0.185 25);
+  --stale: oklch(0.50 0.090 300);
+  --shadow: 0 1px 2px oklch(0.5 0.02 250 / 0.08);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Instrument Sans', Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+input {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes flow {
+  to {
+    background-position: -28px 0;
+  }
+}
+
+@keyframes flowR {
+  to {
+    background-position: 28px 0;
+  }
+}
+
+@keyframes flowD {
+  to {
+    background-position: 0 28px;
+  }
+}
+
+@keyframes flowU {
+  to {
+    background-position: 0 -28px;
+  }
+}
+
+/* ---------- tones ---------- */
+/* Each tone sets --tone, so a card, dot, pill or border can all take their color from one class. */
+.tone-ok {
+  --tone: var(--ok);
+}
+.tone-warn {
+  --tone: var(--warn);
+}
+.tone-alarm {
+  --tone: var(--alarm);
+}
+.tone-stale {
+  --tone: var(--stale);
+}
+.tone-calm {
+  --tone: var(--ink);
+}
+.tone-dim {
+  --tone: var(--ink3);
+}
+
+/* Angular scopes component styles with attribute selectors, which outrank a plain global class. This one
+   has to insist: painting an element in its status tone is its entire purpose, and losing that silently
+   is how an alarm ends up rendered in the same color as everything else. */
+.tone-fg {
+  color: var(--tone, var(--ink)) !important;
+}
+
+/* Everything inside a section whose source is stale or offline reads violet — including the numbers that
+   component rules paint directly, which is most of them. */
+.stale-values .mono,
+.stale-values .big,
+.stale-values .v,
+.stale-values .value {
+  color: var(--stale) !important;
+}
+
+.tint {
+  background: color-mix(in oklab, var(--tone, var(--line)) 13%, var(--panel));
+  border-color: var(--tone, var(--line));
+}
+
+/* ---------- primitives ---------- */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.eyebrow {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--ink3);
+  white-space: nowrap;
+  flex: none;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone, var(--ok));
+  flex: none;
+}
+
+.dot.lg {
+  width: 9px;
+  height: 9px;
+}
+
+.dot.xl {
+  width: 12px;
+  height: 12px;
+}
+
+.pulse {
+  animation: pulse 2s infinite;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  padding: 6px 12px 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.pill-btn {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.pill-btn:hover {
+  color: var(--ink);
+}
+
+.badge {
+  flex: none;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  color: var(--ink2);
+}
+
+.btn {
+  padding: 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--ink3);
+}
+
+.btn-primary {
+  border-color: var(--ok);
+  background: color-mix(in oklab, var(--ok) 16%, var(--panel));
+  color: var(--ok);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ok) 26%, var(--panel));
+}
+
+.btn-danger {
+  border-color: var(--alarm);
+  background: var(--panel);
+  color: var(--alarm);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--alarm) 18%, var(--panel));
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--ink2);
+  font-weight: 400;
+}
+
+.btn-quiet:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.btn-small {
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 400;
+  background: transparent;
+  color: var(--ink2);
+}
+
+.btn-small:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+/* Controls for a stale or offline source are disabled, and must look it. */
+.btn:disabled,
+.control-disabled {
+  opacity: 0.45;
+}
+
+.banner-stale {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px dashed var(--stale);
+  color: var(--stale);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.block {
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px solid var(--tone, var(--line));
+  background: color-mix(in oklab, var(--tone, var(--line)) 13%, var(--panel));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.55;
+}
+
+.inset {
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  border-radius: 11px;
+  padding: 11px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.rows > .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink2);
+}
+
+.rows > .row > .v {
+  font-family: var(--mono);
+  font-size: 15px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.grid12 {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-auto-rows: minmax(0, auto);
+  gap: 14px;
+  max-width: 1760px;
+  /* The design authors this at a 1380px minimum, which is wider than the main pane at 1440 and puts a
+     horizontal scrollbar on the primary screen. 1180 is the widest that fits beside the nav there, and
+     anything narrower still scrolls rather than crushing the cards. */
+  min-width: 1180px;
+}
+
+.muted {
+  color: var(--ink3);
+}
+
+.note {
+  font-size: 11.5px;
+  color: var(--ink3);
+  line-height: 1.5;
+}
+
+.big {
+  font-family: var(--mono);
+  line-height: 1.05;
+}
+
+.unit {
+  font-size: 14px;
+  color: var(--ink3);
+}
+
+/* The temperature strip scrolls sideways without a visible scrollbar. */
+.nobar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.nobar::-webkit-scrollbar {
+  display: none;
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--ok);
+  animation: spin 0.8s linear infinite;
+  flex: none;
+}

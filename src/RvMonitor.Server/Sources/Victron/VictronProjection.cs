@@ -146,7 +146,11 @@ public static class VictronProjection
             return null;
         }
 
-        return new PvState(total, v.Number("system/0/Dc/Pv/Current"), chargers);
+        // By name, so "Solar Bank 1" leads "Solar Bank 2" however the device instances happen to sort.
+        return new PvState(
+            total,
+            v.Number("system/0/Dc/Pv/Current"),
+            [.. chargers.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)]);
     }
 
     public static InverterState? Inverter(VictronValues v)

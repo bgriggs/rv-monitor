@@ -1,4 +1,6 @@
 using System.Text.Json;
+using RvMonitor.Server.Api;
+using RvMonitor.Server.Commands;
 using RvMonitor.Server.Options;
 using RvMonitor.Server.Sources;
 using RvMonitor.Server.Sources.Controllers;
@@ -40,6 +42,13 @@ else
     builder.Services.AddHostedService(sp => sp.GetRequiredService<DieselHeaterSource>());
 }
 
+builder.Services.AddSingleton<CommandAuditLog>();
+builder.Services.AddSingleton<CommandService>();
+if (!sources.Mock)
+{
+    builder.Services.AddHostedService<FuelPumpRunLimiter>();
+}
+
 builder.Services.AddSignalR()
     .AddJsonProtocol(o => o.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
@@ -64,6 +73,7 @@ app.UseStaticFiles();
 
 app.MapGet("/api/state", (StateBroadcaster broadcaster) => broadcaster.Snapshot());
 app.MapGet("/api/health", (StateBroadcaster broadcaster) => broadcaster.Snapshot().Sources);
+app.MapCommands();
 app.MapHub<StateHub>("/hub/state");
 
 // A mistyped API path should say so, not quietly return the SPA shell with a 200.

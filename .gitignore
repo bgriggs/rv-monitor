@@ -13,6 +13,9 @@ dist/
 # SPA build output copied into the server
 src/RvMonitor.Server/wwwroot/
 
+# Deployment staging: the self-contained build and its tarball
+publish/
+
 # Local data and secrets
 *.db
 *.db-shm
