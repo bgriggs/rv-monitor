@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ControlsService } from '../../core/controls.service';
 import { DialogService } from '../../core/dialog.service';
-import { EMPTY, atTime, gallons, num, relative, temp } from '../../core/format';
+import { EMPTY, atDateTime, atTime, gallons, num, relative, temp } from '../../core/format';
 import { DieselHeaterSettings, SOURCE } from '../../core/models';
 import { StateService } from '../../core/state.service';
 
@@ -629,7 +629,7 @@ interface Draft {
       font-size: 12.5px;
       color: var(--ink3);
       flex: none;
-      width: 72px;
+      width: 124px;
     }
 
     .event-text {
@@ -787,7 +787,8 @@ export class DieselHeaterScreen {
       events: h.recentEvents.map((event, index) => ({
         // Two events can share a timestamp, and a duplicate track key stops the list rendering.
         key: `${event.at}-${index}`,
-        time: atTime(event.at),
+        // The list can span past midnight, so an hour alone is ambiguous.
+        time: atDateTime(event.at),
         sentence: event.sentence,
         tone: event.tone,
       })),
