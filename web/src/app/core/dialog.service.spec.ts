@@ -75,7 +75,7 @@ describe('DialogService', () => {
       input: {
         label: 'Fuel Depth',
         unit: 'cm',
-        validate: (raw) => (raw === '18.4' ? null : 'Enter the depth in centimetres.'),
+        validate: (raw) => (raw === '18.4' ? null : 'Enter the depth in centimeters.'),
       },
       run: async () => {
         ran = true;
@@ -87,7 +87,7 @@ describe('DialogService', () => {
     await dialogs.confirm();
 
     expect(ran).toBe(false);
-    expect(dialogs.dialog()?.inputError).toContain('centimetres');
+    expect(dialogs.dialog()?.inputError).toContain('centimeters');
 
     dialogs.setInput('18.4');
     await dialogs.confirm();

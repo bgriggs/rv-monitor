@@ -940,7 +940,7 @@ export class DieselHeaterScreen {
         validate: (raw) => {
           const value = Number(raw.trim());
           if (!/^\d+(\.\d+)?$/.test(raw.trim()) || Number.isNaN(value)) {
-            return 'Enter the depth in centimetres, for example 18.4.';
+            return 'Enter the depth in centimeters, for example 18.4.';
           }
           if (value <= 0 || value > 24) {
             return 'The tank is 24 cm deep, so the measurement must be above 0 and at most 24 cm.';
