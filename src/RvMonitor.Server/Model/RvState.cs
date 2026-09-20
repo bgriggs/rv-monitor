@@ -250,4 +250,5 @@ public sealed record DieselHeaterSettings(
 
 public sealed record WakeTargetSettings(string Time, double TemperatureF);
 
-public sealed record HeaterEvent(DateTimeOffset At, string Type, string Sentence, string Tone);
+/// <param name="CabinTemperatureF">The Cabin Temperature when it happened, or null when no sensor could give one.</param>
+public sealed record HeaterEvent(DateTimeOffset At, string Type, string Sentence, string Tone, double? CabinTemperatureF);

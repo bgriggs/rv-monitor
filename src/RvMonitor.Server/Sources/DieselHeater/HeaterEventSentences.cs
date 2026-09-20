@@ -13,7 +13,9 @@ public static class HeaterEventSentences
     public static HeaterEvent ToEvent(HeaterEventDto dto)
     {
         var (sentence, tone) = Describe(dto);
-        return new HeaterEvent(dto.At, dto.Type, sentence, tone);
+        // The manager stamps every event with the Cabin Temperature as it stood; it leaves the field out rather than
+        // guess when no sensor could give one.
+        return new HeaterEvent(dto.At, dto.Type, sentence, tone, Number(dto.Raw, "cabinTemperatureF"));
     }
 
     private static (string Sentence, string Tone) Describe(HeaterEventDto dto)
@@ -126,7 +128,11 @@ public static class HeaterEventSentences
         raw.ValueKind == JsonValueKind.Object
         && raw.TryGetProperty(name, out var value)
         && value.ValueKind == JsonValueKind.Number
-            ? value.GetDouble()
+        // Anything on the LAN can publish here, and every event is read for a temperature now rather than one.
+        // A number too big for a double parses as an infinity, which our own state could not then be written as.
+        && value.TryGetDouble(out var parsed)
+        && double.IsFinite(parsed)
+            ? parsed
             : null;
 
     private static string? Text(JsonElement raw, string name) =>

@@ -308,6 +308,7 @@ interface Draft {
               <span class="event-text" [class]="'tone-' + event.tone" [class.tone-fg]="event.tone !== 'ink2'">
                 {{ event.sentence }}
               </span>
+              <span class="mono event-temp">{{ event.temp }}</span>
             </div>
           } @empty {
             <p class="note">
@@ -681,6 +682,15 @@ interface Draft {
       font-size: 13px;
       color: var(--ink2);
     }
+
+    /* The Cabin as it stood, so a warm-up can be read climbing down the list */
+    .event-temp {
+      flex: none;
+      font-size: 12.5px;
+      color: var(--ink3);
+      text-align: right;
+      width: 62px;
+    }
   `,
 })
 export class DieselHeaterScreen {
@@ -846,6 +856,7 @@ export class DieselHeaterScreen {
         time: atDateTime(event.at),
         sentence: event.sentence,
         tone: event.tone,
+        temp: event.cabinTemperatureF === null ? EMPTY : `${temp(event.cabinTemperatureF)} °F`,
       })),
     };
   });

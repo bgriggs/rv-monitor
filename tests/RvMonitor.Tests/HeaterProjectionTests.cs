@@ -212,6 +212,44 @@ public class HeaterProjectionTests
     }
 
     [Fact]
+    public void An_event_carries_the_cabin_temperature_the_manager_stamped_on_it()
+    {
+        var raw = JsonDocument.Parse(
+            """{"type":"warmUpStarted","at":"2026-09-16T11:10:00Z","cabinTemperatureF":61.2}""").RootElement;
+
+        var entry = HeaterEventSentences.ToEvent(new HeaterEventDto(DateTimeOffset.UtcNow, "warmUpStarted", raw));
+
+        Assert.Equal(61.2, entry.CabinTemperatureF);
+        // Beside the sentence, not inside it: the list shows it in its own column
+        Assert.Equal("Warm-up started", entry.Sentence);
+    }
+
+    [Fact]
+    public void An_event_from_a_manager_that_could_not_read_the_cabin_carries_no_temperature()
+    {
+        var raw = JsonDocument.Parse("""{"type":"holdStarted","at":"2026-09-16T13:30:00Z"}""").RootElement;
+
+        var entry = HeaterEventSentences.ToEvent(new HeaterEventDto(DateTimeOffset.UtcNow, "holdStarted", raw));
+
+        // An em dash in the list rather than a temperature nothing measured
+        Assert.Null(entry.CabinTemperatureF);
+    }
+
+    [Fact]
+    public void An_event_with_an_unreadable_temperature_carries_none()
+    {
+        // Anything on the LAN can publish to this broker, and every event is read for a temperature now.
+        // 1e400 parses as an infinity, which would travel as far as our own state and refuse to be written.
+        var raw = JsonDocument.Parse(
+            """{"type":"holdStarted","at":"2026-09-16T13:30:00Z","cabinTemperatureF":1e400}""").RootElement;
+
+        var entry = HeaterEventSentences.ToEvent(new HeaterEventDto(DateTimeOffset.UtcNow, "holdStarted", raw));
+
+        Assert.Null(entry.CabinTemperatureF);
+        Assert.Equal("Hold started", entry.Sentence);
+    }
+
+    [Fact]
     public void An_unknown_event_still_reads_as_a_sentence()
     {
         var raw = JsonDocument.Parse("""{"type":"somethingNew","at":"2026-09-16T01:00:00Z"}""").RootElement;

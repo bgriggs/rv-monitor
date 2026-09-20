@@ -257,6 +257,8 @@ export interface HeaterEvent {
   type: string;
   sentence: string;
   tone: string;
+  /** The Cabin Temperature when it happened; null when no sensor could give one. */
+  cabinTemperatureF: number | null;
 }
 
 export interface DieselHeaterState {
