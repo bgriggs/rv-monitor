@@ -54,7 +54,7 @@ Unchanged from [PLAN.md §9](PLAN.md), still open:
 - The SmartShunt's starter-battery alarm stands at 0.0 V (it is the first alert pill on every screen).
 - The generator's feedback digital input reads "Running" while it is stopped.
 - The Ruuvi in the diesel heater compartment has a low battery.
-- The heater-pump ESP32's firmware includes two commits that were never pushed to GitHub.
+- ~~The heater-pump ESP32's firmware includes two commits that were never pushed to GitHub.~~ Pushed; GitHub matches what's flashed.
 
 ## Next
 

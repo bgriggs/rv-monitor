@@ -28,7 +28,7 @@ Reference docs:
 
 | Source | How we talk to it | Notes |
 |---|---|---|
-| Cerbo GX `192.168.10.100` | MQTT 1883 (dbus-flashmq), portal `102c6b644fe6` | Needs a keepalive every < 60 s. Writes go to `W/` topics. No auth. |
+| Cerbo GX `192.168.10.100` | MQTT 1883 (dbus-flashmq), portal `0123456789ab` | Needs a keepalive every < 60 s. Writes go to `W/` topics. No auth. |
 | circulate `192.168.10.50` | MQTT 1883 → `rv/circulate/#` | Retained status, config and availability. Config can be edited over MQTT. No manual command. |
 | tank-controller `192.168.10.241` | MQTT 1883 → `rv/tank-controller/#` (+ HTTP `/api/status` for events) | Same pattern as circulate. Threshold edits briefly cycle the heaters off. |
 | heater-controller `192.168.10.240` | MQTT **3.1.1** 1883 → `heater-controller/#` | The device is its own broker. Status every 1 s. Commands `ON/OFF/AUTO` get no acknowledgment. |
@@ -316,7 +316,7 @@ These are independent of the dashboard, but several affect what it can show trut
 
 **heater-pump-controller**
 
-8. **Unpushed firmware.** The flashed firmware includes the MQTT broker and fail-safe, which exist only in 2 unpushed local commits. Push them.
+8. ~~**Unpushed firmware.**~~ Resolved: the 2 commits carrying the MQTT broker and fail-safe are on `origin/main`, so GitHub matches what's flashed.
 9. **Missing firmware safeguards and fields.** Add a manual-mode run timeout in firmware as a second layer behind the backend limit. Expose `stateSince`, `pumpOnSecs`, `attemptCount`, `uptime` and a command result topic.
 
 **circulate**

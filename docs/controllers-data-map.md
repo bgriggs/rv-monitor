@@ -131,7 +131,7 @@ Keeps the diesel heater's auxiliary tank full by pumping from the main tank. The
 - There are no timestamps, uptime, time-in-state, attempt count or next-retry time. The backend has to derive time-in-state from status transitions.
 - Offline detection is by silence only. Treat it as **stale** if there's no status for 15 s (the device can stall about 10 s).
 - The broker forwards any client's publishes, so anything on the LAN could spoof `heater-controller/status`.
-- Firmware: live device includes the MQTT broker and `failsafe` field, which exist only in the 2 **unpushed** local commits (`2129103`, `4eb5bb9`). Push them so GitHub matches what's flashed.
+- Firmware: the MQTT broker and `failsafe` field came in commits `2129103` and `4eb5bb9`, both now on `origin/main`, so GitHub matches what's flashed.
 - The diesel heater manager (§4) also reads this status, for Rationing and fuel learning. A manual fill from the dashboard shows there as `pumping`, and a fail-safe latch starts Rationing.
 
 ---

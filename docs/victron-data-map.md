@@ -9,16 +9,16 @@ Captured live from the Cerbo on 2026-09-13 (snapshot: [reference/cerbo-topics-20
 | Host | `192.168.10.100` |
 | MQTT (TCP) | `1883` — open, **no auth** (anonymous connect succeeded) |
 | MQTT (WebSocket) | `9001` — open |
-| Portal ID | `102c6b644fe6` |
+| Portal ID | `0123456789ab` (placeholder: it is the Cerbo's own, from its MAC, and this repo is public) |
 | Venus OS | FirmwareVersion `225280` (0x37000 → v3.70), build `20260224155852` |
 | Units setting | `Settings/System/Units/Temperature = "fahrenheit"` (dbus values are always °C) |
 
 ### Protocol (dbus-flashmq)
 
-- **Notify:** `N/102c6b644fe6/<service>/<instance>/<path>` → `{"value": X}` (`null` = invalid/not present)
-- **Keepalive:** publish `R/102c6b644fe6/keepalive` at least every **60 s** or publishing stops. The first keepalive should have an empty payload (full republish); later ones use `{"keepalive-options": ["suppress-republish"]}`. The end of a full publish is signaled by `N/.../full_publish_completed`.
-- **Read one path:** `R/102c6b644fe6/<service>/<instance>/<path>` with empty payload
-- **Write:** `W/102c6b644fe6/<service>/<instance>/<path>` → `{"value": X}`
+- **Notify:** `N/0123456789ab/<service>/<instance>/<path>` → `{"value": X}` (`null` = invalid/not present)
+- **Keepalive:** publish `R/0123456789ab/keepalive` at least every **60 s** or publishing stops. The first keepalive should have an empty payload (full republish); later ones use `{"keepalive-options": ["suppress-republish"]}`. The end of a full publish is signaled by `N/.../full_publish_completed`.
+- **Read one path:** `R/0123456789ab/<service>/<instance>/<path>` with empty payload
+- **Write:** `W/0123456789ab/<service>/<instance>/<path>` → `{"value": X}`
 
 ## Devices discovered
 
@@ -148,12 +148,12 @@ An eighth tag is paired but publishing nothing: `ble/0/Devices/ruuvi_f7a21628016
 
 ```
 # Start (open-ended)
-W/102c6b644fe6/generator/0/ManualStart        {"value": 1}
+W/0123456789ab/generator/0/ManualStart        {"value": 1}
 # Start for N seconds
-W/102c6b644fe6/generator/0/ManualStartTimer   {"value": 3600}
-W/102c6b644fe6/generator/0/ManualStart        {"value": 1}
+W/0123456789ab/generator/0/ManualStartTimer   {"value": 3600}
+W/0123456789ab/generator/0/ManualStart        {"value": 1}
 # Stop
-W/102c6b644fe6/generator/0/ManualStart        {"value": 0}
+W/0123456789ab/generator/0/ManualStart        {"value": 0}
 ```
 
 Auto-start conditions configured today: **SOC start at 25 %, stop at 75 %** (`Settings/Generator0/Soc/*`). Quiet hours, test run and the other conditions are disabled.
