@@ -220,6 +220,8 @@ export interface HeaterFuelState {
   transferPumpKnown: boolean;
   fuelDepthCm: number | null;
   auxTankGal: number | null;
+  /** True when the Sender Level is outside the measured points, so the depth follows their slope. */
+  fuelDepthExtrapolated: boolean;
   fuelConsumedGal: number | null;
   fuelConsumedSince: string | null;
   calibrationPoints: number;

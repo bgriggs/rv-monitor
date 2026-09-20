@@ -243,9 +243,18 @@ interface Draft {
           </div>
 
           @if (h.gallons; as gal) {
-            <div class="inset gallons">
-              <span class="label">Aux Tank</span>
-              <span class="mono gallons-value">{{ gal }} gal</span>
+            <div class="inset gallons" [class.estimated]="h.gallonsEstimated">
+              <div class="gallons-head">
+                <span class="label">Aux Tank</span>
+                <span class="mono gallons-value">{{ gal }} gal</span>
+              </div>
+              @if (h.gallonsEstimated) {
+                <span class="estimate">
+                  Estimated — the Sender Level is past the measured Fuel Calibration points, so this follows
+                  their slope. The float stops falling before the Aux Tank is dry, so a low reading that has
+                  stopped changing means this much <b>at most</b>. A measurement here would make it exact.
+                </span>
+              }
             </div>
           } @else {
             <div class="empty">
@@ -590,8 +599,25 @@ interface Draft {
 
     .gallons {
       display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .gallons.estimated {
+      border-style: dashed;
+    }
+
+    .gallons-head {
+      display: flex;
       justify-content: space-between;
       align-items: baseline;
+    }
+
+    /* Not .reading-note: that one is nowrap, and this sentence has to wrap inside the card */
+    .estimate {
+      font-size: 11.5px;
+      color: var(--ink3);
+      line-height: 1.5;
     }
 
     .gallons-value {
@@ -772,12 +798,19 @@ export class DieselHeaterScreen {
       sender: num(h.fuel?.senderLevelPct, 1),
       transferPump: h.fuel?.transferPumpState ?? 'Unknown',
       gallons: h.fuel?.auxTankGal === null || h.fuel === null ? null : gallons(h.fuel.auxTankGal),
+      gallonsEstimated: h.fuel?.fuelDepthExtrapolated ?? false,
       gallonsEmpty: `Not available yet — ${h.fuel?.calibrationPoints ?? 0} Fuel Calibration point${
         (h.fuel?.calibrationPoints ?? 0) === 1 ? '' : 's'
-      } of 2 needed around the current Sender Level`,
+      } of the 2 needed to read a depth`,
       canMeasure: h.fuel?.transferPumpState !== 'Pumping' && (h.fuel?.transferPumpKnown ?? false),
       fuel: [
-        { k: 'Fuel Depth', v: h.fuel?.fuelDepthCm === null || h.fuel === null ? EMPTY : `${num(h.fuel.fuelDepthCm, 1)} cm` },
+        {
+          k: 'Fuel Depth',
+          v:
+            h.fuel?.fuelDepthCm === null || h.fuel === null
+              ? EMPTY
+              : `${num(h.fuel.fuelDepthCm, 1)} cm${h.fuel.fuelDepthExtrapolated ? ' · estimated' : ''}`,
+        },
         { k: 'Fuel Consumed', v: `${gallons(h.fuel?.fuelConsumedGal)} gal` },
         { k: 'Counting since', v: h.fuel?.fuelConsumedSince ? relative(h.fuel.fuelConsumedSince, now) : EMPTY },
         { k: 'Fuel Calibration points', v: `${h.fuel?.calibrationPoints ?? 0}` },
@@ -929,7 +962,7 @@ export class DieselHeaterScreen {
     const sender = this.state.state()?.dieselHeater?.fuel?.senderLevelPct;
     this.dialogs.open({
       title: 'Record a fuel measurement',
-      message: `Two Fuel Calibration points around the current Sender Level (${num(sender, 1)} %) are needed before Aux Tank gallons appear.`,
+      message: `Pairs a Fuel Depth with the Sender Level now (${num(sender, 1)} %). Two points anywhere give a depth at every level; one on each side of a level makes that one exact rather than estimated.`,
       cta: 'Record measurement',
       tone: 'ok',
       pendingLabel: 'Recording…',
@@ -942,8 +975,8 @@ export class DieselHeaterScreen {
           if (!/^\d+(\.\d+)?$/.test(raw.trim()) || Number.isNaN(value)) {
             return 'Enter the depth in centimeters, for example 18.4.';
           }
-          if (value <= 0 || value > 24) {
-            return 'The tank is 24 cm deep, so the measurement must be above 0 and at most 24 cm.';
+          if (value <= 0 || value > 23.5) {
+            return 'The Aux Tank is 23.5 cm deep inside, so the measurement must be above 0 and at most 23.5 cm.';
           }
           return null;
         },

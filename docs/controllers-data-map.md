@@ -177,7 +177,8 @@ A retained `config/set` or `command` left on the broker is refused and cleared w
   "manualOverride": null,          // { "startedAt", "endsAt" }
   "faults": { "retriesUsed": 0, "nextRetryAt": null },
   "fuel": { "senderLevelPct": 88.2, "transferPumpState": "idle", "transferPumpKnown": true,
-            "fuelDepthCm": 15.1, "auxTankGal": 0.91, "fuelConsumedGal": 3.42,
+            "fuelDepthCm": 15.1, "auxTankGal": 0.91, "fuelDepthExtrapolated": false,
+            "fuelConsumedGal": 3.42,
             "fuelConsumedSince": "…", "calibrationPoints": 2, "fuelUseFactor": 1.0 },
   "batterySoc": 99.7,
   "heatModel": { "warmUpsLearned": 3, "fittedAt": "…", "minutesLearned": 4210, "lossPerMinute": 0.0041,
@@ -199,7 +200,7 @@ A retained `config/set` or `command` left on the broker is refused and cleared w
 | `clearFaultLockout` | — | Ends a Fault Lockout with a fresh set of Fault Retries |
 | `endHold` | — | Ends the current Hold |
 | `setAway` | `{"away": bool}` | Away protects only the Minimum Temperature; turning it on ends any Warm-up or Hold |
-| `recordFuelMeasurement` | `{"fuelDepthCm": number}` | Adds a Fuel Calibration point: Fuel Depth measured from the Aux Tank's inside bottom, paired with the last minute's mean Sender Level. The depth must be above 0 and at most 24 cm (the tank is 24.1 cm outside). Refused while the Transfer Pump is filling or unknown, if it ran at all in the last minute, or if that minute carried fewer than 10 Sender Level reports. |
+| `recordFuelMeasurement` | `{"fuelDepthCm": number}` | Adds a Fuel Calibration point: Fuel Depth measured from the Aux Tank's inside bottom, paired with the last minute's mean Sender Level. The depth must be above 0 and at most 23.5 cm (the tank is 24.1 cm outside, 23.5 cm inside). Refused while the Transfer Pump is filling or unknown, if it ran at all in the last minute, or if that minute carried fewer than 10 Sender Level reports. |
 | `resetFuelConsumed` | — | Starts a new Fuel Consumed count |
 
 A command that doesn't apply (no override to release, no Hold to end) fails with an `error` rather than doing nothing silently.
@@ -216,5 +217,8 @@ A command that doesn't apply (no override to release, no Hold to end) fails with
 - A **Fault Lockout** means the heater failed its Fault Retries; nothing starts it until `clearFaultLockout`. Suggest checking the heater before clearing.
 - `heater.reachable == false` means the service can't reach the WiFi controller; the rest of the heater fields are its last reading.
 - `lastError` is cleared by the next command the heater takes, so a non-null value is current.
-- `fuelDepthCm` and `auxTankGal` are null until the Fuel Calibration covers the current Sender Level (at least two points around it).
+- `fuelDepthCm` and `auxTankGal` are null until the Fuel Calibration has two points; from then on every Sender Level reads a
+  depth. Outside the measured points the service carries their slope on (held between empty and the tank's 23.5 cm inside
+  height) and sets **`fuelDepthExtrapolated`** — show that reading as an estimate. Fuel-use learning ignores extrapolated
+  depths, so `fuelUseFactor` still only moves on stretches measured between real points.
 - Heater Fault detection is still based on an assumption about what the heater reports on a failed start; treat `heaterFault` as "the heater stopped itself" until that is verified.

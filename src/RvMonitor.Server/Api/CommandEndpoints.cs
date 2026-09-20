@@ -267,8 +267,9 @@ public static class Validation
         "setAway" => request.Arguments?["away"] is JsonValue away && away.TryGetValue<bool>(out _)
             ? null
             : "'away' must be true or false.",
-        // The Aux Tank is 24.1 cm deep on the outside, so a depth beyond that cannot be a measurement.
-        "recordFuelMeasurement" => Number(request.Arguments?["fuelDepthCm"], 0.1, 24, "fuelDepthCm"),
+        // The Aux Tank is 23.5 cm deep inside (24.1 cm outside, 3 mm walls), so a depth beyond that cannot be a
+        // measurement of it. The heater manager refuses the same bound.
+        "recordFuelMeasurement" => Number(request.Arguments?["fuelDepthCm"], 0.1, 23.5, "fuelDepthCm"),
         _ => null,
     };
 

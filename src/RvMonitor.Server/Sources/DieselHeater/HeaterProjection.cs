@@ -149,6 +149,7 @@ public static class HeaterProjection
                     status.Fuel.TransferPumpKnown,
                     status.Fuel.FuelDepthCm,
                     status.Fuel.AuxTankGal,
+                    status.Fuel.FuelDepthExtrapolated,
                     status.Fuel.FuelConsumedGal,
                     status.Fuel.FuelConsumedSince,
                     status.Fuel.CalibrationPoints,

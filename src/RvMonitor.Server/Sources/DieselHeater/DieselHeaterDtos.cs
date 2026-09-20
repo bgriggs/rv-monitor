@@ -64,6 +64,7 @@ public sealed record HeaterFuelDto(
     bool TransferPumpKnown,
     double? FuelDepthCm,
     double? AuxTankGal,
+    bool FuelDepthExtrapolated,
     double? FuelConsumedGal,
     DateTimeOffset? FuelConsumedSince,
     int CalibrationPoints,

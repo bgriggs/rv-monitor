@@ -225,6 +225,7 @@ public sealed record HeaterFuelState(
     bool TransferPumpKnown,
     double? FuelDepthCm,
     double? AuxTankGal,
+    bool FuelDepthExtrapolated,
     double? FuelConsumedGal,
     DateTimeOffset? FuelConsumedSince,
     int CalibrationPoints,
