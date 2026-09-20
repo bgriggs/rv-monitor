@@ -265,7 +265,17 @@ interface Draft {
 
           <div class="rows">
             @for (row of h.fuel; track row.k) {
-              <div class="row"><span>{{ row.k }}</span><span class="v">{{ row.v }}</span></div>
+              <div class="row">
+                @if (row.reset) {
+                  <span class="key-with-action">
+                    {{ row.k }}
+                    <button type="button" class="btn-small" [disabled]="!live()" (click)="resetFuel()">Reset…</button>
+                  </span>
+                } @else {
+                  <span>{{ row.k }}</span>
+                }
+                <span class="v">{{ row.v }}</span>
+              </div>
             }
           </div>
         </section>
@@ -446,6 +456,13 @@ interface Draft {
       font-size: 12.5px;
       color: var(--ink3);
       line-height: 1.55;
+    }
+
+    /* Beside the label, not the value: a control between them would push this row's value out of the column */
+    .key-with-action {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 8px;
     }
 
     .rows.compact > .row {
@@ -810,11 +827,16 @@ export class DieselHeaterScreen {
             h.fuel?.fuelDepthCm === null || h.fuel === null
               ? EMPTY
               : `${num(h.fuel.fuelDepthCm, 1)} cm${h.fuel.fuelDepthExtrapolated ? ' · estimated' : ''}`,
+          reset: false,
         },
-        { k: 'Fuel Consumed', v: `${gallons(h.fuel?.fuelConsumedGal)} gal` },
-        { k: 'Counting since', v: h.fuel?.fuelConsumedSince ? relative(h.fuel.fuelConsumedSince, now) : EMPTY },
-        { k: 'Fuel Calibration points', v: `${h.fuel?.calibrationPoints ?? 0}` },
-        { k: 'Learned fuel-use factor', v: num(h.fuel?.fuelUseFactor, 2) },
+        { k: 'Fuel Consumed', v: `${gallons(h.fuel?.fuelConsumedGal)} gal`, reset: true },
+        {
+          k: 'Counting since',
+          v: h.fuel?.fuelConsumedSince ? relative(h.fuel.fuelConsumedSince, now) : EMPTY,
+          reset: false,
+        },
+        { k: 'Fuel Calibration points', v: `${h.fuel?.calibrationPoints ?? 0}`, reset: false },
+        { k: 'Learned fuel-use factor', v: num(h.fuel?.fuelUseFactor, 2), reset: false },
       ],
 
       events: h.recentEvents.map((event, index) => ({
