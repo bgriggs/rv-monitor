@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { ConfirmDialog } from './components/confirm-dialog/confirm-dialog';
 import { Alert, deriveAlerts, navDots } from './core/alerts';
 import { StateService } from './core/state.service';
@@ -9,6 +11,8 @@ interface NavItem {
   id: string;
   path: string;
   label: string;
+  /** The wall panel renders without the nav, so from a desktop browser it opens beside it, not over it. */
+  newTab?: boolean;
 }
 
 @Component({
@@ -21,6 +25,7 @@ interface NavItem {
 export class App {
   private readonly state = inject(StateService);
   private readonly themes = inject(ThemeService);
+  private readonly router = inject(Router);
 
   protected readonly theme = this.themes.theme;
   protected readonly connected = this.state.connected;
@@ -28,6 +33,7 @@ export class App {
   protected readonly nav: NavItem[] = [
     { id: 'overview', path: '/', label: 'Overview' },
     { id: 'phone', path: '/phone', label: 'Phone view' },
+    { id: 'panel', path: '/panel', label: 'Wall panel', newTab: true },
     { id: 'power', path: '/power', label: 'Power' },
     { id: 'generator', path: '/generator', label: 'Generator' },
     { id: 'temps', path: '/temperatures', label: 'Temperatures' },
@@ -36,6 +42,19 @@ export class App {
     { id: 'heater', path: '/diesel-heater', label: 'Diesel heater' },
     { id: 'health', path: '/health', label: 'System health' },
   ];
+
+  /**
+   * The wall panel is the whole screen: no header, no nav, nothing on it that could navigate away. The
+   * initial value comes from the URL rather than the router, because on the tablet this is a cold load
+   * and the shell must never flash up before the first NavigationEnd.
+   */
+  protected readonly bare = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map(() => App.isPanel(this.router.url)),
+    ),
+    { initialValue: App.isPanel(location.pathname) },
+  );
 
   /** Mountain time, to the minute — the clock in the header. */
   protected readonly clock = computed(() =>
@@ -68,5 +87,9 @@ export class App {
 
   protected toggleTheme(): void {
     this.themes.toggle();
+  }
+
+  private static isPanel(url: string): boolean {
+    return url.split('?')[0].replace(/\/$/, '') === '/panel';
   }
 }

@@ -13,8 +13,12 @@ WorkingDirectory=/home/bg/rv-monitor
 ExecStart=/home/bg/rv-monitor/RvMonitor.Server
 Environment=DOTNET_ENVIRONMENT=Production
 Environment=ASPNETCORE_URLS=http://*:80
-# Port 80 as a normal user. The dashboard has no login and holds no secrets, but it still has no business
-# running as root beside a service that controls the heater.
+# Secrets that must not live in git: the wall tablet's Remote Admin password, as Panel__Password=…
+# The leading "-" makes it optional, so the dashboard still starts on a host that has no such file.
+EnvironmentFile=-/etc/rv-monitor.env
+# Port 80 as a normal user. The dashboard has no login, and the only secret it holds is the wall tablet's
+# Remote Admin password above, but it still has no business running as root beside a service that
+# controls the heater.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=always

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using RvMonitor.Server.Model;
 using RvMonitor.Server.Sources.Victron;
 
@@ -96,16 +97,86 @@ public static class ControllerProjection
             return null;
         }
 
+        var source = TemperatureSource(status);
+        // With no reading from either sensor the controller still publishes its last value, for compatibility.
+        // Passing it on is exactly what used to put a frozen number on the panel as if it were live.
+        var reading = source is null ? null : status?.CurrentTemperatureF;
+
         return new TankHeatState(
-            status?.CurrentTemperatureF,
-            TankSensorName(victron, sensorInstance, status?.CurrentTemperatureF),
+            reading,
+            source,
+            source is null ? null : status?.TemperatureReadAt,
+            TankSensorName(victron, sensorInstance, reading),
             status?.RelayIsOn,
             status?.RelayChangedAt,
             status?.MonthlyOnHours,
             status?.MonthlyOnPercent,
             config?.TempThresholdDegF,
             config?.TempThresholdOffDegF,
+            Override(status?.Override),
             [.. events.Select(e => new TankHeatEvent(e.Timestamp, e.IsOn, e.TemperatureF))]);
+    }
+
+    /// <summary>
+    /// How far a reading may trail the status carrying it before it is not believed. The controller gives up
+    /// on a reading within about two and a half minutes by its own rules, so this is well clear of anything it
+    /// would still act on.
+    /// </summary>
+    public static readonly TimeSpan StuckReadingAfter = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Which sensor the controller is acting on. A controller from before the fallback leaves the key out, and
+    /// is reading the Tanks sensor as it always has; an explicit null is a controller with no reading at all.
+    /// A value nobody agreed on is not taken for the Tanks sensor, since that is the one reading the freeze
+    /// alarm believes.
+    /// </summary>
+    private static string? TemperatureSource(TankHeatStatusDto? status)
+    {
+        if (status is null)
+        {
+            return null;
+        }
+
+        var named = status.TemperatureSource.ValueKind switch
+        {
+            JsonValueKind.Undefined => "tanks",
+            JsonValueKind.String => status.TemperatureSource.GetString()?.ToLowerInvariant() switch
+            {
+                "tanks" => "tanks",
+                "outside" => "outside",
+                _ => null,
+            },
+            _ => null,
+        };
+
+        // The controller republishes every 60 s with a fresh asOf even when its reading has stuck, so a status
+        // can be current while the temperature in it is not. Both times come from the Pi's own clock, so its
+        // missing real-time clock cannot skew the comparison. A reading this far behind is no reading at all.
+        return named is not null
+               && status is { AsOf: { } asOf, TemperatureReadAt: { } readAt }
+               && asOf - readAt > StuckReadingAfter
+            ? null
+            : named;
+    }
+
+    /// <summary>
+    /// The override as the contract defines it: "on" or "off", with both times. Anything else is not
+    /// presented as an override, because the UI's reading of it — above all the warning that the heaters
+    /// are being held off — would then rest on a shape it does not understand.
+    /// </summary>
+    private static TankHeatOverride? Override(TankHeatOverrideDto? dto)
+    {
+        if (dto is not { StartedAt: { } startedAt, EndsAt: { } endsAt })
+        {
+            return null;
+        }
+
+        return dto.Mode?.ToLowerInvariant() switch
+        {
+            "on" => new TankHeatOverride("on", startedAt, endsAt),
+            "off" => new TankHeatOverride("off", startedAt, endsAt),
+            _ => null,
+        };
     }
 
     public static FuelPumpState? FuelPump(FuelPumpReading? reading, int manualRunLimitSecs)

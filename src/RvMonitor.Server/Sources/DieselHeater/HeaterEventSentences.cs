@@ -5,8 +5,8 @@ namespace RvMonitor.Server.Sources.DieselHeater;
 
 /// <summary>
 /// Turns the manager's events into the plain sentences the design's recent-activity list shows. The
-/// vocabulary is fixed by the design ("Warm-up", "Hold", "Manual Override", "Heat Level"), and state
-/// names stay plain rather than becoming codes.
+/// vocabulary is fixed by the design ("Warm-up", "Hold", "Manual Override", "User Control", "Heat Level"),
+/// and state names stay plain rather than becoming codes.
 /// </summary>
 public static class HeaterEventSentences
 {
@@ -33,6 +33,31 @@ public static class HeaterEventSentences
             "manualOverrideEnded" => Text(raw, "reason") is "midnight"
                 ? ("Manual Override ended at midnight", "ok")
                 : ("Manual Override released", "ok"),
+
+            // Holding the heater off is the one that takes heat away, so it is the one that reads as a warning.
+            "userControlStarted" => Bool(raw, "on")
+                ? ($"User Control started · {(Int(raw, "heatLevel") is { } userLevel
+                    ? $"on at Heat Level {userLevel}"
+                    : "heater on")}{Lasting(dto.At, raw)}", "ok")
+                : ($"User Control started · heater held off{Lasting(dto.At, raw)}", "warn"),
+            // Ending by itself or by request is normal control resuming. The others cut it short, and the
+            // reason is the part worth reading: two are the manager taking the heater back for safety — the
+            // Cabin down at its floor, or the Aux Tank that cannot be refilled. With no Cabin reading nothing
+            // takes the heater back: the Cabin falls back to the heater's own panel whenever the heater answers,
+            // so this means the heater is unreachable, and nothing changes until it answers again.
+            "userControlEnded" => Text(raw, "reason") switch
+            {
+                "user" => ("User Control released", "ok"),
+                "expired" => ("User Control ended at its end time", "ok"),
+                "minimumTemperature" => ("User Control ended — the Cabin fell to the Minimum Temperature", "warn"),
+                "rationing" => ("User Control ended — Rationing started, so the manager took the heater back", "warn"),
+                "cabinUnavailable" =>
+                    ("User Control ended — no sensor could read the Cabin; normal control resumes once it can be read",
+                        "warn"),
+                "manualOverride" => ("User Control ended — the heater was worked by hand", "warn"),
+                "faultLockout" => ("User Control ended by a Fault Lockout", "warn"),
+                _ => ("User Control ended", "ink2"),
+            },
 
             // The manager omits the key when the heater reported no code, so saying "fault code 0" would
             // be inventing one.
@@ -73,6 +98,32 @@ public static class HeaterEventSentences
             // An unknown event is still worth showing: better a plain type than a silent gap.
             _ => (Humanize(dto.Type), "ink2"),
         };
+    }
+
+    /// <summary>" for 2 h", from the event's own time to its <c>endsAt</c>; empty when it has none worth reading.</summary>
+    private static string Lasting(DateTimeOffset at, JsonElement raw)
+    {
+        if (raw.ValueKind != JsonValueKind.Object
+            || !raw.TryGetProperty("endsAt", out var value)
+            || value.ValueKind != JsonValueKind.String
+            || !value.TryGetDateTimeOffset(out var endsAt))
+        {
+            return "";
+        }
+
+        // Both times normally come from the manager's clock, so the difference holds even when that clock is off.
+        // An event with no "at" of its own is stamped with ours on arrival, which is near enough for a duration.
+        var minutes = (int)Math.Round((endsAt - at).TotalMinutes);
+        if (minutes <= 0 || minutes > 24 * 60)
+        {
+            return "";
+        }
+
+        return minutes < 60
+            ? $" for {minutes} min"
+            : minutes % 60 == 0
+                ? $" for {minutes / 60} h"
+                : $" for {minutes / 60} h {minutes % 60} m";
     }
 
     private static string OverrideChange(string? change) => change switch

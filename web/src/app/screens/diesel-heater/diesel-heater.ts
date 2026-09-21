@@ -56,6 +56,22 @@ interface Draft {
             </div>
           }
 
+          @if (h.userControl; as control) {
+            <div class="block" [class]="'tone-' + control.tone">
+              <span class="block-title tone-fg">{{ control.title }}</span>
+              <span class="block-body">{{ control.body }}</span>
+              <button
+                type="button"
+                class="btn self-start"
+                [class.btn-warn]="control.tone === 'warn'"
+                [disabled]="!live()"
+                (click)="releaseUserControl()"
+              >
+                End User Control…
+              </button>
+            </div>
+          }
+
           @if (h.isLockout) {
             <div class="block tone-alarm">
               <span class="block-title tone-fg">Fault Retries {{ h.retries }}</span>
@@ -283,6 +299,9 @@ interface Draft {
         <!-- Commands -->
         <section class="card span3">
           <span class="eyebrow">Commands</span>
+          <button type="button" class="btn command" [disabled]="!live() || !h.canControl" (click)="runHeater()">
+            {{ h.userControl ? 'Change User Control…' : 'Run the heater…' }}
+          </button>
           <button type="button" class="btn command" [disabled]="!live()" (click)="toggleAway()">{{ h.awayCta }}</button>
           <button type="button" class="btn command" [disabled]="!live() || !h.canMeasure" (click)="measure()">
             Record a fuel measurement…
@@ -727,7 +746,9 @@ export class DieselHeaterScreen {
     const on = h.heater?.on ?? false;
     // With no heater reading at all we cannot claim the heater is reachable.
     const reachable = h.heater?.reachable === true;
-    const tone = stale ? 'stale' : this.activityTone(h.activity);
+    // A User Control that does not say which way is treated as the worrying way.
+    const tone = stale ? 'stale' : this.activityTone(h.activity, h.userControl?.on !== true);
+    const control = h.userControl;
 
     return {
       activity: h.activity,
@@ -742,6 +763,20 @@ export class DieselHeaterScreen {
       awayLabel: h.away ? 'Away is on' : 'Away is off',
       awayCta: h.away ? 'Turn Away off…' : 'Turn Away on…',
 
+      userControl: control
+        ? {
+            tone: control.on ? 'ok' : 'warn',
+            title: control.on
+              ? `On at Heat Level ${control.heatLevel ?? EMPTY} until ${atTime(control.endsAt)}`
+              : `Heater held off until ${atTime(control.endsAt)}`,
+            body: control.on
+              ? 'Warm-up and Hold stand down until then, and normal control resumes on its own afterward.'
+              : 'Warm-up and Hold stand down until then. If the Cabin falls to the Minimum Temperature of '
+                + `${num(settings?.minimumTemperatureF, 0)} °F, the manager ends this and heats to protect it.`,
+          }
+        : null,
+      // The manager refuses User Control in Fault Lockout and while disabled.
+      canControl: h.activity !== 'Fault Lockout' && h.activity !== 'Disabled',
       hasOverride: h.manualOverride !== null,
       overrideEnds: h.manualOverride?.endsAt ? atTime(h.manualOverride.endsAt) : 'midnight',
       isLockout: h.activity === 'Fault Lockout',
@@ -954,41 +989,27 @@ export class DieselHeaterScreen {
   }
 
   protected release(): void {
-    this.dialogs.open({
-      title: 'Release the Manual Override?',
-      message: 'The service takes the heater over as it finds it and Minimum Temperature protection resumes immediately.',
-      cta: 'Release',
-      tone: 'ok',
-      pendingLabel: 'Releasing — up to 35 s…',
-      run: async () => this.command('releaseOverride'),
-    });
+    this.controls.releaseOverride();
   }
 
   protected clearLockout(): void {
-    const retries = this.state.state()?.dieselHeater?.settings?.faultRetries ?? 3;
-    this.dialogs.open({
-      title: 'Clear the Fault Lockout?',
-      message: `Check the heater first: it stopped itself after ${retries} Fault Retries, and clearing lets the service try to start it again.`,
-      cta: 'Clear lockout',
-      tone: 'alarm',
-      pendingLabel: 'Clearing — up to 35 s…',
-      run: async () => this.command('clearFaultLockout'),
-    });
+    this.controls.clearLockout();
   }
 
   protected endHold(): void {
-    this.dialogs.open({
-      title: 'End the Hold?',
-      message: 'The heater stops holding the target. Minimum Temperature protection carries on.',
-      cta: 'End Hold',
-      tone: 'alarm',
-      pendingLabel: 'Ending the Hold…',
-      run: async () => this.command('endHold'),
-    });
+    this.controls.endHold();
   }
 
   protected toggleAway(): void {
     this.controls.toggleAway();
+  }
+
+  protected runHeater(): void {
+    this.controls.setHeater();
+  }
+
+  protected releaseUserControl(): void {
+    this.controls.releaseUserControl();
   }
 
   protected measure(): void {
@@ -1053,11 +1074,14 @@ export class DieselHeaterScreen {
     return Number.isFinite(min) && Number.isFinite(hysteresis) ? min + hysteresis : 46;
   }
 
-  private activityTone(activity: string): string {
+  private activityTone(activity: string, heldOff: boolean): string {
     switch (activity) {
       case 'Warm-up':
       case 'Hold':
         return 'ok';
+      // Held off is heat taken away, so it reads as a warning; run on, it is doing what was asked.
+      case 'User Control':
+        return heldOff ? 'warn' : 'ok';
       case 'Manual Override':
         return 'warn';
       case 'Fault Lockout':
@@ -1079,6 +1103,8 @@ export class DieselHeaterScreen {
         return 'At the target, keeping it there until the wake time or the Hold Limit.';
       case 'Manual Override':
         return 'Someone worked the heater by hand. All control is paused — including the Minimum Temperature — until midnight or until released.';
+      case 'User Control':
+        return 'Someone asked the manager to run the heater a particular way. It does so until the time is up, then goes back to normal control — and protects the Minimum Temperature throughout.';
       case 'Fault Lockout':
         return 'The heater failed its Fault Retries. Nothing will start it until a person clears it.';
       case 'Disabled':
@@ -1107,6 +1133,9 @@ export class DieselHeaterScreen {
     if (h.activity === 'Manual Override') {
       return 'No Warm-up Plan during a Manual Override.';
     }
+    if (h.activity === 'User Control') {
+      return 'No Warm-up Plan during User Control. It comes back when User Control ends.';
+    }
     if (h.activity === 'Fault Lockout') {
       return 'No Warm-up Plan during a Fault Lockout.';
     }
@@ -1123,6 +1152,8 @@ export class DieselHeaterScreen {
         return h.hold?.endsAt ? `Holding until ${atTime(h.hold.endsAt)}` : 'Holding the target';
       case 'Manual Override':
         return h.manualOverride?.endsAt ? `Service resumes at ${atTime(h.manualOverride.endsAt)}` : 'Service paused';
+      case 'User Control':
+        return h.userControl ? `Normal control resumes at ${atTime(h.userControl.endsAt)}` : 'Normal control resumes later';
       case 'Fault Lockout':
         return 'Nothing will start it until cleared';
       case 'Disabled':

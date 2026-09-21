@@ -43,6 +43,12 @@ public sealed class CommandService(
     /// <summary>The manager may be mid-conversation with the heater; it gives up on one after 30 s.</summary>
     private static readonly TimeSpan HeaterCommandTimeout = TimeSpan.FromSeconds(35);
 
+    /// <summary>
+    /// How long a lost reply waits for the broker to resend the retained status. The broker answers a
+    /// subscribe at once, so this only runs out when it is not there to answer.
+    /// </summary>
+    private static readonly TimeSpan RereadWait = TimeSpan.FromSeconds(3);
+
     // The circulation and tank controllers answer with no correlation id, so only one edit may be in
     // flight at a time or the replies cannot be told apart.
     private readonly SemaphoreSlim _circulateGate = new(1, 1);
@@ -320,10 +326,7 @@ public sealed class CommandService(
 
             return result.Success
                 ? CommandResult.Applied("Settings saved")
-                : CommandResult.Rejected(
-                    result.Errors is { Count: > 0 } errors
-                        ? string.Join(' ', errors)
-                        : "The controller rejected the edit.");
+                : CommandResult.RefusedBy(result.Errors, "The controller rejected the edit.");
         }
         finally
         {
@@ -337,6 +340,65 @@ public sealed class CommandService(
             unsubscribe(Handler);
             gate.Release();
         }
+    }
+
+    // ---------------- tank heater override ----------------
+
+    public Task<CommandResult> TankOverrideAsync(TankOverrideRequest request, string client, CancellationToken ct) =>
+        RecordedAsync(
+            "tankHeat.override",
+            request.Minutes is { } minutes ? $"{request.Mode} {minutes} min" : request.Mode,
+            client,
+            () => TankOverrideCoreAsync(request, ct));
+
+    /// <summary>
+    /// Holds the tank heaters on or off for a while, or hands them back to the thresholds. The controller
+    /// owns the override — including the 33 °F floor that ends an "off" early — so this only asks for it.
+    /// Unlike a threshold edit it does not restart the controller's loop, so it needs none of the care
+    /// <see cref="EditAsync"/> takes.
+    /// </summary>
+    private async Task<CommandResult> TankOverrideCoreAsync(TankOverrideRequest request, CancellationToken ct)
+    {
+        if (NotLive(SourceKeys.TankHeat) is { } offline)
+        {
+            return offline;
+        }
+
+        var requestId = Guid.NewGuid().ToString("N");
+        var payload = new JsonObject { ["requestId"] = requestId, ["mode"] = request.Mode };
+        if (request.Minutes is { } minutes)
+        {
+            payload["minutes"] = minutes;
+        }
+
+        // Taken before the publish, so that if the reply is lost the status can be judged by whether it moved.
+        var before = tankHeat.Status?.Override;
+        TankHeatStatusDto? after = null;
+
+        var sent = await CorrelatedReply.SendAsync<TankOverrideResultDto>(
+            requestId,
+            reply => reply.RequestId,
+            handler => tankHeat.OverrideResultReceived += handler,
+            handler => tankHeat.OverrideResultReceived -= handler,
+            // Must not be retained: a retained override would be replayed at the controller's next connect,
+            // long after anyone meant it.
+            token => tankHeat.PublishAsync(
+                tankHeat.OverrideSetTopic, payload.ToJsonString(), MqttQualityOfServiceLevel.AtLeastOnce, token),
+            SettingsTimeout,
+            time,
+            ct,
+            // The reply goes out at QoS 0 and can be lost, so ask the broker for the retained status before
+            // saying anything at all — still listening, in case the reply was only late.
+            onNoReply: async token => after = await tankHeat.RereadStatusAsync(RereadWait, token));
+
+        if (!sent.Published)
+        {
+            return CommandResult.Rejected("Could not reach the tank heater controller.");
+        }
+
+        return sent.Reply is { } reply
+            ? ControlOutcome.TankOverride(request, reply)
+            : ControlOutcome.TankOverrideWithoutReply(request, before, after);
     }
 
     // ---------------- diesel heater manager ----------------
@@ -380,8 +442,7 @@ public sealed class CommandService(
 
             return result.Success
                 ? CommandResult.Applied("Settings saved")
-                : CommandResult.Rejected(
-                    result.Errors is { Count: > 0 } errors ? string.Join(' ', errors) : "The manager rejected the edit.");
+                : CommandResult.RefusedBy(result.Errors, "The manager rejected the edit.");
         }
         finally
         {
@@ -401,41 +462,50 @@ public sealed class CommandService(
         }
 
         var requestId = Guid.NewGuid().ToString("N");
-        var payload = arguments is null ? new JsonObject() : JsonNode.Parse(arguments.ToJsonString())!.AsObject();
+        // setHeater goes out rebuilt from what validation passed — whole numbers, and no Heat Level for a
+        // heater held off — rather than as the client happened to spell it.
+        var payload = command == ControlOutcome.SetHeater && SetHeaterRequest.From(arguments) is { } setHeater
+            ? setHeater.ToJson()
+            : arguments is null ? new JsonObject() : JsonNode.Parse(arguments.ToJsonString())!.AsObject();
         payload["requestId"] = requestId;
         payload["command"] = command;
 
-        var completion = new TaskCompletionSource<HeaterCommandResultDto>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Handler(HeaterCommandResultDto result)
+        // Taken before the publish, so that if a User Control reply is lost the status can be judged by
+        // whether it moved.
+        var before = dieselHeater.Status?.UserControl;
+        HeaterStatusDto? after = null;
+
+        var sent = await CorrelatedReply.SendAsync<HeaterCommandResultDto>(
+            requestId,
+            reply => reply.RequestId,
+            handler => dieselHeater.CommandResultReceived += handler,
+            handler => dieselHeater.CommandResultReceived -= handler,
+            token => dieselHeater.PublishAsync(
+                dieselHeater.CommandTopic, payload.ToJsonString(), MqttQualityOfServiceLevel.AtLeastOnce, token),
+            HeaterCommandTimeout,
+            time,
+            ct,
+            // The status carries User Control outright, so for these two a lost reply can still be settled:
+            // ask the broker for the retained status before saying anything, still listening for a late reply.
+            onNoReply: ControlOutcome.IsUserControl(command)
+                ? async token => after = await dieselHeater.RereadStatusAsync(RereadWait, token)
+                : null);
+
+        if (!sent.Published)
         {
-            if (result.RequestId == requestId)
-            {
-                completion.TrySetResult(result);
-            }
+            return CommandResult.Rejected("Could not reach the heater manager.");
         }
 
-        try
+        if (sent.Reply is not { } result)
         {
-            dieselHeater.CommandResultReceived += Handler;
-            if (!await dieselHeater.PublishAsync(dieselHeater.CommandTopic, payload.ToJsonString(),
-                    MqttQualityOfServiceLevel.AtLeastOnce, ct))
-            {
-                return CommandResult.Rejected("Could not reach the heater manager.");
-            }
-
-            if (await Finished(completion.Task, HeaterCommandTimeout, ct) is not { } result)
-            {
-                return CommandResult.Unconfirmed("The heater manager did not answer within 35 seconds.");
-            }
-
-            return result.Success
-                ? CommandResult.Applied("Done")
-                : CommandResult.Rejected(result.Error ?? "The manager refused the command.");
+            return ControlOutcome.IsUserControl(command)
+                ? ControlOutcome.UserControlWithoutReply(command, arguments, before, after)
+                : CommandResult.Unconfirmed("The heater manager did not answer within 35 seconds.");
         }
-        finally
-        {
-            dieselHeater.CommandResultReceived -= Handler;
-        }
+
+        return result.Success
+            ? CommandResult.Applied(ControlOutcome.HeaterApplied(command, arguments))
+            : CommandResult.RefusedBy([result.Error], "The manager refused the command.");
     }
 
     // ---------------- helpers ----------------
@@ -457,7 +527,7 @@ public sealed class CommandService(
         }
         catch (OperationCanceledException)
         {
-            result = CommandResult.Unconfirmed("The request was cancelled before the device answered.");
+            result = CommandResult.Unconfirmed("The request was canceled before the device answered.");
             audit.Record(name, detail, client, result);
             throw;
         }
@@ -522,7 +592,7 @@ public sealed class CommandService(
             }
             catch (OperationCanceledException)
             {
-                logger.LogDebug("Command confirmation was cancelled");
+                logger.LogDebug("Command confirmation was canceled");
                 return condition();
             }
         }

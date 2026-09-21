@@ -59,6 +59,7 @@ public class HeaterProjectionTests
     [InlineData("warmUp", "Warm-up")]
     [InlineData("hold", "Hold")]
     [InlineData("manualOverride", "Manual Override")]
+    [InlineData("userControl", "User Control")]
     [InlineData("faultLockout", "Fault Lockout")]
     [InlineData("disabled", "Disabled")]
     public void Every_activity_maps_to_its_designed_name(string raw, string expected)
@@ -68,6 +69,81 @@ public class HeaterProjectionTests
         var state = HeaterProjection.Project(status with { Activity = raw }, config, []);
 
         Assert.Equal(expected, state!.Activity);
+    }
+
+    [Fact]
+    public void Outside_user_control_there_is_none()
+    {
+        // The captured status predates User Control, so its absence must read the same as "userControl": null.
+        var (status, config) = Parse();
+
+        Assert.Null(HeaterProjection.Project(status, config, [])!.UserControl);
+    }
+
+    [Fact]
+    public void User_control_carries_the_level_and_the_times_the_contract_describes()
+    {
+        var (_, config) = Parse();
+        var status = ControllerJson.Parse<HeaterStatusDto>(
+            """
+            {"asOf":"2026-09-21T03:10:05Z","enabled":true,"away":false,"activity":"userControl",
+             "activitySince":"2026-09-21T03:10:00Z","rationing":false,"clockSynchronized":true,
+             "userControl":{"on":true,"heatLevel":3,"startedAt":"2026-09-21T03:10:00Z","endsAt":"2026-09-21T05:10:00Z"}}
+            """)!;
+
+        var state = HeaterProjection.Project(status, config, [])!;
+
+        Assert.Equal("User Control", state.Activity);
+        Assert.NotNull(state.UserControl);
+        Assert.True(state.UserControl.On);
+        Assert.Equal(3, state.UserControl.HeatLevel);
+        Assert.Equal(new DateTimeOffset(2026, 9, 21, 3, 10, 0, TimeSpan.Zero), state.UserControl.StartedAt);
+        Assert.Equal(new DateTimeOffset(2026, 9, 21, 5, 10, 0, TimeSpan.Zero), state.UserControl.EndsAt);
+    }
+
+    [Fact]
+    public void A_heater_held_off_carries_no_heat_level()
+    {
+        var (status, config) = Parse();
+        var held = status with
+        {
+            Activity = "userControl",
+            UserControl = new HeaterUserControlDto(false, 2, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(2)),
+        };
+
+        var control = HeaterProjection.Project(held, config, [])!.UserControl;
+
+        // A level beside "held off" would read as the heater running.
+        Assert.NotNull(control);
+        Assert.False(control.On);
+        Assert.Null(control.HeatLevel);
+    }
+
+    [Fact]
+    public void User_control_without_its_end_time_is_not_presented()
+    {
+        var (status, config) = Parse();
+        var broken = status with
+        {
+            UserControl = new HeaterUserControlDto(true, 3, DateTimeOffset.UnixEpoch, null),
+        };
+
+        // Every User Control ends; one that does not say when is not one the UI can describe.
+        Assert.Null(HeaterProjection.Project(broken, config, [])!.UserControl);
+    }
+
+    [Fact]
+    public void User_control_that_does_not_say_on_or_off_is_not_presented()
+    {
+        var (_, config) = Parse();
+        var status = ControllerJson.Parse<HeaterStatusDto>(
+            """
+            {"asOf":"2026-09-21T03:10:05Z","enabled":true,"activity":"userControl","clockSynchronized":true,
+             "userControl":{"heatLevel":null,"startedAt":"2026-09-21T03:10:00Z","endsAt":"2026-09-21T05:10:00Z"}}
+            """)!;
+
+        // Read as false, a missing "on" would put "held off" on the wall for a heater nobody knows the state of.
+        Assert.Null(HeaterProjection.Project(status, config, [])!.UserControl);
     }
 
     [Fact]
@@ -209,6 +285,43 @@ public class HeaterProjectionTests
             raw);
 
         Assert.Equal(expected, HeaterEventSentences.ToEvent(dto).Sentence);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"userControlStarted","at":"2026-09-21T03:10:00Z","on":true,"heatLevel":3,"endsAt":"2026-09-21T05:10:00Z"}""",
+        "User Control started · on at Heat Level 3 for 2 h", "ok")]
+    [InlineData("""{"type":"userControlStarted","at":"2026-09-21T03:10:00Z","on":false,"heatLevel":null,"endsAt":"2026-09-21T04:40:00Z"}""",
+        "User Control started · heater held off for 1 h 30 m", "warn")]
+    [InlineData("""{"type":"userControlStarted","at":"2026-09-21T03:10:00Z","on":false,"endsAt":"2026-09-21T03:55:00Z"}""",
+        "User Control started · heater held off for 45 min", "warn")]
+    [InlineData("""{"type":"userControlStarted","at":"2026-09-21T03:10:00Z","on":true,"heatLevel":2}""",
+        "User Control started · on at Heat Level 2", "ok")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T04:00:00Z","reason":"user"}""",
+        "User Control released", "ok")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T05:10:00Z","reason":"expired"}""",
+        "User Control ended at its end time", "ok")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T04:20:00Z","reason":"minimumTemperature"}""",
+        "User Control ended — the Cabin fell to the Minimum Temperature", "warn")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T04:20:00Z","reason":"rationing"}""",
+        "User Control ended — Rationing started, so the manager took the heater back", "warn")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T04:20:00Z","reason":"cabinUnavailable"}""",
+        "User Control ended — no sensor could read the Cabin; normal control resumes once it can be read", "warn")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T04:20:00Z","reason":"manualOverride"}""",
+        "User Control ended — the heater was worked by hand", "warn")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T04:20:00Z","reason":"faultLockout"}""",
+        "User Control ended by a Fault Lockout", "warn")]
+    [InlineData("""{"type":"userControlEnded","at":"2026-09-21T04:20:00Z"}""",
+        "User Control ended", "ink2")]
+    public void User_control_events_read_as_sentences(string json, string expected, string tone)
+    {
+        var raw = JsonDocument.Parse(json).RootElement;
+        var entry = HeaterEventSentences.ToEvent(new HeaterEventDto(
+            raw.GetProperty("at").GetDateTimeOffset(),
+            raw.GetProperty("type").GetString()!,
+            raw));
+
+        Assert.Equal(expected, entry.Sentence);
+        Assert.Equal(tone, entry.Tone);
     }
 
     [Fact]

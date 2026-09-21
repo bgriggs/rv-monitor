@@ -51,13 +51,28 @@ public sealed record CirculateConfigDto(
     int? SensorVRMInstance,
     int? TempCheckFrequencySecs);
 
+/// <param name="TemperatureSource">
+/// "tanks", "outside" (the fallback sensor) or null (neither is reading). Kept raw because its absence and its
+/// null mean opposite things: a controller from before the fallback leaves the key out and is reading the Tanks
+/// sensor as it always has, while an explicit null is one with no reading from either sensor, holding the heat on.
+/// </param>
+/// <param name="TemperatureReadAt">When the reading in force was taken, or null with none.</param>
 public sealed record TankHeatStatusDto(
     DateTimeOffset? AsOf,
     double? CurrentTemperatureF,
     bool RelayIsOn,
     DateTimeOffset? RelayChangedAt,
     double MonthlyOnHours,
-    double MonthlyOnPercent);
+    double MonthlyOnPercent,
+    TankHeatOverrideDto? Override,
+    JsonElement TemperatureSource,
+    DateTimeOffset? TemperatureReadAt);
+
+/// <summary>
+/// A tank heater override in force: the relay held <c>on</c> or <c>off</c> until <c>endsAt</c>, whatever the
+/// thresholds say. Null in the status while the controller is following its thresholds.
+/// </summary>
+public sealed record TankHeatOverrideDto(string? Mode, DateTimeOffset? StartedAt, DateTimeOffset? EndsAt);
 
 public sealed record TankHeatConfigDto(double? TempThresholdDegF, double? TempThresholdOffDegF);
 
@@ -86,3 +101,13 @@ public sealed record ConfigSetResultDto(
     bool Success,
     IReadOnlyList<string>? Errors,
     JsonElement? Config);
+
+/// <summary>
+/// Reply to an override request. Unlike the settings reply this one echoes the request's id, so a reply
+/// meant for another client of the broker is never taken as ours.
+/// </summary>
+public sealed record TankOverrideResultDto(
+    string? RequestId,
+    bool Success,
+    IReadOnlyList<string>? Errors,
+    TankHeatOverrideDto? Override);

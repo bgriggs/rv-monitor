@@ -21,6 +21,7 @@ public sealed record HeaterStatusDto(
     HeaterWarmUpPlanDto? WarmUpPlan,
     HeaterWindowDto? Hold,
     HeaterWindowDto? ManualOverride,
+    HeaterUserControlDto? UserControl,
     HeaterFaultsDto? Faults,
     HeaterFuelDto? Fuel,
     double? BatterySoc,
@@ -55,6 +56,12 @@ public sealed record HeaterWarmUpPlanDto(
 public sealed record HeaterWarmUpLevelDto(DateTimeOffset From, int HeatLevel);
 
 public sealed record HeaterWindowDto(DateTimeOffset? StartedAt, DateTimeOffset? EndsAt);
+
+/// <summary>
+/// Someone asked the manager to run the heater a particular way — on at a Heat Level, or off — until
+/// <c>endsAt</c>. Null in the status outside User Control. <c>heatLevel</c> is null when <c>on</c> is false.
+/// </summary>
+public sealed record HeaterUserControlDto(bool? On, int? HeatLevel, DateTimeOffset? StartedAt, DateTimeOffset? EndsAt);
 
 public sealed record HeaterFaultsDto(int RetriesUsed, DateTimeOffset? NextRetryAt);
 

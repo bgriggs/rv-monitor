@@ -103,7 +103,7 @@ describe('deriveAlerts', () => {
       rationing: true, cabin: null, outsideTemperatureF: null, intakeTemperatureF: null,
       panelTemperatureF: null,
       heater: { reachable: false, on: false, runState: 'Stopped', heatLevel: 1, mode: 'Manual', faultCode: null, lastFaultCode: 32, supplyVoltage: 13.6 },
-      warmUpPlan: null, hold: null, manualOverride: null, faults: null, fuel: null, batterySoc: null,
+      warmUpPlan: null, hold: null, manualOverride: null, userControl: null, faults: null, fuel: null, batterySoc: null,
       heatModel: null, clockSynchronized: true, lastError: null, lastErrorAt: null, settings: null,
       recentEvents: [],
     };
@@ -116,6 +116,116 @@ describe('deriveAlerts', () => {
       'heater-rationing',
       'heater-unreachable',
     ]);
+  });
+
+  it('warns while the tank heaters are held off, but not while they are held on', () => {
+    const tank = (mode: 'on' | 'off') => ({
+      tempF: 38.2, temperatureSource: 'tanks' as const, temperatureReadAt: null, sensorName: 'Tanks', relayOn: false,
+      relayChangedAt: null, onHours30d: null, onPercent30d: null, onBelowF: 34, offAboveF: 34.5, recentEvents: [],
+      override: { mode, startedAt: '2026-09-16T11:00:00Z', endsAt: '2026-09-16T15:00:00Z' },
+    });
+
+    const off = deriveAlerts(state({ tankHeat: tank('off') }), allOnline, NOW);
+    const on = deriveAlerts(state({ tankHeat: tank('on') }), allOnline, NOW);
+
+    expect(off.map((a) => [a.key, a.tone, a.area])).toEqual([['tank-override', 'warn', 'freeze']]);
+    // 15:00 UTC is 9:00 AM Mountain (MDT): the end time has to be one someone in the RV can read.
+    expect(off[0].detail).toContain('until 9:00 AM');
+    expect(on).toEqual([]);
+  });
+
+  it('warns while User Control holds the heater off, but not while it runs it', () => {
+    const heater = (on: boolean) => ({
+      asOf: null, enabled: true, away: false, activity: 'User Control', activitySince: null,
+      rationing: false, cabin: null, outsideTemperatureF: null, intakeTemperatureF: null,
+      panelTemperatureF: null, heater: null, warmUpPlan: null, hold: null, manualOverride: null,
+      userControl: { on, heatLevel: on ? 3 : null, startedAt: '2026-09-16T11:00:00Z', endsAt: '2026-09-16T13:00:00Z' },
+      faults: null, fuel: null, batterySoc: null, heatModel: null, clockSynchronized: true, lastError: null,
+      lastErrorAt: null, settings: null, recentEvents: [],
+    });
+
+    const off = deriveAlerts(state({ dieselHeater: heater(false) }), allOnline, NOW);
+    const on = deriveAlerts(state({ dieselHeater: heater(true) }), allOnline, NOW);
+
+    expect(off.map((a) => [a.key, a.tone, a.area])).toEqual([['heater-user-off', 'warn', 'heater']]);
+    expect(off[0].detail).toBe('User Control until 7:00 AM');
+    expect(on).toEqual([]);
+  });
+
+  it('puts the held-off warnings ahead of sensor chatter, so a short strip keeps them', () => {
+    const alerts = deriveAlerts(
+      state({
+        temperatures: [
+          { id: 't/2', name: 'Diesel Heater Compartment', tempF: 70.3, humidity: 43, pressureHpa: null, sensorBatteryV: 2.48, lowBattery: true, reporting: true, lastReadingAt: null },
+        ],
+        tankHeat: {
+          tempF: 38.2, temperatureSource: 'tanks', temperatureReadAt: null, sensorName: 'Tanks', relayOn: false,
+          relayChangedAt: null, onHours30d: null, onPercent30d: null, onBelowF: 34, offAboveF: 34.5, recentEvents: [],
+          override: { mode: 'off', startedAt: '2026-09-16T11:00:00Z', endsAt: '2026-09-16T15:00:00Z' },
+        },
+      }),
+      allOnline,
+      NOW,
+    );
+
+    expect(alerts.map((a) => a.key)).toEqual(['tank-override', 'sensor-batt-t/2']);
+  });
+
+  it('says when the tank sensor has stopped, but only on a live source and never as a wake', () => {
+    const tank = (temperatureSource: 'tanks' | 'outside' | null) => ({
+      tempF: temperatureSource ? 24.6 : null, temperatureSource, temperatureReadAt: null, sensorName: null,
+      relayOn: true, relayChangedAt: null, onHours30d: null, onPercent30d: null, onBelowF: 34, offAboveF: 34.5,
+      override: null, recentEvents: [],
+    });
+    const stale = (key: string): SourceStatus => (key === 'tank' ? 'stale' : 'online');
+    const detail = (source: 'tanks' | 'outside' | null) =>
+      deriveAlerts(state({ tankHeat: tank(source) }), allOnline, NOW).map((a) => [a.key, a.label, a.detail, a.tone]);
+
+    expect(detail('tanks')).toEqual([]);
+    expect(detail('outside')).toEqual([['tank-sensor', 'Tank sensor not reading', 'using the Outside temperature', 'warn']]);
+    expect(detail(null)).toEqual([['tank-sensor', 'Tank temperature unknown', 'heaters on', 'warn']]);
+    // A stale controller's last word on its sensor may be long out of date; its own stale pill says enough.
+    expect(deriveAlerts(state({ tankHeat: tank(null) }), stale, NOW).map((a) => a.key)).toEqual(['source-tank']);
+  });
+
+  it('says what the relay is doing when a reading was judged stuck, and nothing before the first report', () => {
+    const base = {
+      tempF: null, temperatureSource: null, temperatureReadAt: null, sensorName: null, relayChangedAt: null,
+      onHours30d: null, onPercent30d: null, onBelowF: 34, offAboveF: 34.5, override: null, recentEvents: [],
+    };
+
+    // Stuck: the controller may still be acting on it, heaters off.
+    const stuck = deriveAlerts(state({ tankHeat: { ...base, relayOn: false } }), allOnline, NOW);
+    expect(stuck.map((a) => a.detail)).toEqual(['heaters off']);
+
+    // Settings in, status not yet: nothing is known, so nothing is claimed.
+    expect(deriveAlerts(state({ tankHeat: { ...base, relayOn: null } }), allOnline, NOW)).toEqual([]);
+  });
+
+  it('puts every alarm ahead of every warning, so a Fault Lockout is never the pill a short strip drops', () => {
+    const heater = {
+      asOf: null, enabled: true, away: false, activity: 'Fault Lockout', activitySince: null,
+      rationing: false, cabin: null, outsideTemperatureF: null, intakeTemperatureF: null,
+      panelTemperatureF: null, heater: null, warmUpPlan: null, hold: null, manualOverride: null, userControl: null,
+      faults: null, fuel: null, batterySoc: null, heatModel: null, clockSynchronized: true, lastError: null,
+      lastErrorAt: null, settings: null, recentEvents: [],
+    };
+    const statusOf = (key: string): SourceStatus => (key === 'fuel' ? 'stale' : 'online');
+
+    const alerts = deriveAlerts(
+      state({
+        dieselHeater: heater,
+        circulate: {
+          tempF: 51, tempReadAt: null, sensorName: 'Outside', activeStage: null, valveOpen: false,
+          lastCirculationAt: null, lastCirculationDurationSecs: null, nextCirculationAt: null,
+          lastError: 'Temperature unavailable', lastErrorAt: null, startedAt: null, stages: [],
+        },
+      }),
+      statusOf,
+      NOW,
+    );
+
+    expect(alerts.map((a) => a.key)).toEqual(['heater-lockout', 'source-fuel', 'circ-error']);
   });
 
   it('drops a circulation error the controller has already moved past', () => {

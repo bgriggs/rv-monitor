@@ -26,6 +26,7 @@ public sealed class DieselHeaterSource(
 
     private HeaterStatusDto? _status;
     private HeaterConfigDto? _config;
+    private long _statusArrivals;
 
     public HeaterStatusDto? Status => Volatile.Read(ref _status);
 
@@ -54,6 +55,17 @@ public sealed class DieselHeaterSource(
     public string CommandResultTopic => $"{_options.TopicPrefix}/command/result";
     public string EventsTopic => $"{_options.TopicPrefix}/events";
     public string AvailabilityTopic => $"{_options.TopicPrefix}/availability";
+
+    /// <summary>
+    /// Has the broker send the retained status again and returns it once it lands, or after
+    /// <paramref name="wait"/> with whatever is held. Both reply topics go out at QoS 0, so this is what a
+    /// lost reply falls back on.
+    /// </summary>
+    public async Task<HeaterStatusDto?> RereadStatusAsync(TimeSpan wait, CancellationToken cancellationToken)
+    {
+        await RereadRetainedAsync(StatusTopic, () => Interlocked.Read(ref _statusArrivals), wait, cancellationToken);
+        return Status;
+    }
 
     protected override MqttClientOptions BuildOptions() =>
         new MqttClientOptionsBuilder()
@@ -88,6 +100,7 @@ public sealed class DieselHeaterSource(
             if (ParsePayload<HeaterStatusDto>(topic, payload) is { } status)
             {
                 Volatile.Write(ref _status, status);
+                Interlocked.Increment(ref _statusArrivals);
                 Tracker.StatusReceived(SourceKey, status.AsOf, retained);
             }
         }

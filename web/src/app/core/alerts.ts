@@ -1,5 +1,5 @@
-import { RvState, SourceStatus } from './models';
-import { num, relative } from './format';
+import { RvState, SOURCE, SourceStatus, tankNotReading } from './models';
+import { atTime, num, relative } from './format';
 
 export type Tone = 'ok' | 'warn' | 'alarm' | 'stale' | 'calm' | 'dim';
 
@@ -79,22 +79,53 @@ export function deriveAlerts(
     );
   }
 
-  for (const sensor of state.temperatures) {
-    if (!sensor.reporting) {
-      push(`sensor-${sensor.id}`, sensor.name, 'paired, not reporting', 'warn', 'temps');
-    } else if (sensor.lowBattery) {
-      push(`sensor-batt-${sensor.id}`, sensor.name, 'sensor battery low', 'warn', 'temps');
-    }
-  }
-
   if (state.circulate?.lastError) {
     push('circ-error', 'Circulation', state.circulate.lastError, 'warn', 'freeze');
+  }
+
+  // Held off, the tanks lose their thresholds' protection down to the controller's 33 °F floor — someone
+  // chose that, but it must not be forgotten. Held on only adds heat, so it stays on its card.
+  if (state.tankHeat?.override?.mode === 'off') {
+    push(
+      'tank-override',
+      'Tank heaters held off',
+      `until ${atTime(state.tankHeat.override.endsAt)} — thresholds suspended`,
+      'warn',
+      'freeze',
+    );
+  }
+
+  // A dead tank sensor is handled by the controller itself — the Outside sensor stands in, and with neither it
+  // holds the heat on — so it belongs here rather than waking anyone. Only a live source's account counts: a
+  // stale one already has its own pill, and its last word on its sensor may be long out of date.
+  const tank = state.tankHeat;
+  if (tank && statusOf(SOURCE.tankHeat) === 'online') {
+    if (tank.temperatureSource === 'outside') {
+      push('tank-sensor', 'Tank sensor not reading', 'using the Outside temperature', 'warn', 'freeze');
+    } else if (tankNotReading(tank)) {
+      // Normally the controller holds the heat on with no reading. A reading the server judged stuck is the
+      // exception — the controller may still be acting on it — so this says what the relay is actually doing.
+      push('tank-sensor', 'Tank temperature unknown', tank.relayOn ? 'heaters on' : 'heaters off', 'warn', 'freeze');
+    }
   }
 
   const heater = state.dieselHeater;
   if (heater) {
     if (heater.activity === 'Manual Override') {
       push('heater-override', 'Manual Override', 'nothing protects the Minimum Temperature', 'warn', 'heater');
+    }
+    // Warm-up and Hold stand down while the heater is held off, so a cold coach at the wake time has this
+    // as its reason. The manager still protects the Minimum Temperature, which is why this is a warning
+    // like Manual Override rather than anything louder. Run on, it is doing what was asked and says so on
+    // its card.
+    if (heater.userControl && !heater.userControl.on) {
+      push(
+        'heater-user-off',
+        'Heater held off',
+        `User Control until ${atTime(heater.userControl.endsAt)}`,
+        'warn',
+        'heater',
+      );
     }
     if (heater.activity === 'Fault Lockout') {
       push('heater-lockout', 'Heater Fault Lockout', 'retries used — clear it to restart', 'alarm', 'heater');
@@ -110,7 +141,21 @@ export function deriveAlerts(
     }
   }
 
-  return alerts;
+  // Last of the warnings: a strip too short for everything — the wall panel shows three — should drop a
+  // sensor battery before it drops the tank heaters being held off.
+  for (const sensor of state.temperatures) {
+    if (!sensor.reporting) {
+      push(`sensor-${sensor.id}`, sensor.name, 'paired, not reporting', 'warn', 'temps');
+    } else if (sensor.lowBattery) {
+      push(`sensor-batt-${sensor.id}`, sensor.name, 'sensor battery low', 'warn', 'temps');
+    }
+  }
+
+  // Alarms, then untrustworthy sources, then warnings, whatever order they were found in: a Fault Lockout
+  // raised after a circulation error must not be the one a three-pill strip drops. The sort is stable, so
+  // each group keeps the order above.
+  const rank: Partial<Record<Tone, number>> = { alarm: 0, stale: 1 };
+  return alerts.sort((a, b) => (rank[a.tone] ?? 2) - (rank[b.tone] ?? 2));
 }
 
 /** The strongest tone per nav area, for the 6px dot on the nav item. */

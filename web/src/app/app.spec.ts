@@ -59,7 +59,7 @@ async function render(connected: boolean, sources: SourceHealth[]) {
 }
 
 describe('App shell', () => {
-  it('shows the nine screens in the design’s order', async () => {
+  it('shows the design’s screens in its order, plus the wall panel', async () => {
     const fixture = await render(true, [health('victron', 'Victron system', 'online')]);
     const labels = Array.from(fixture.nativeElement.querySelectorAll('.nav-label')).map((el) =>
       (el as HTMLElement).textContent?.trim(),
@@ -68,6 +68,7 @@ describe('App shell', () => {
     expect(labels).toEqual([
       'Overview',
       'Phone view',
+      'Wall panel',
       'Power',
       'Generator',
       'Temperatures',

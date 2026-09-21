@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-/** The nine destinations from the design's left nav, in its order. */
+/** The design's left nav, in its order, plus the wall panel — which renders without the nav at all. */
 export const routes: Routes = [
   {
     path: '',
@@ -11,6 +11,11 @@ export const routes: Routes = [
     path: 'phone',
     title: 'Phone view · Boondock',
     loadComponent: () => import('./screens/phone/phone').then((m) => m.PhoneScreen),
+  },
+  {
+    path: 'panel',
+    title: 'Wall panel · Boondock',
+    loadComponent: () => import('./screens/panel/panel').then((m) => m.PanelScreen),
   },
   {
     path: 'power',

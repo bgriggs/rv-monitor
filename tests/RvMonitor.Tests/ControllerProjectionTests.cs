@@ -1,3 +1,4 @@
+using System.Text.Json;
 using RvMonitor.Server.Sources.Controllers;
 
 namespace RvMonitor.Tests;
@@ -118,6 +119,194 @@ public class ControllerProjectionTests
         Assert.Equal(34, state.OnBelowF);
         Assert.Equal(34.5, state.OffAboveF);
         Assert.Single(state.RecentEvents);
+    }
+
+    private static TankHeatStatusDto TankWithSource(string sourceJson) =>
+        ControllerJson.Parse<TankHeatStatusDto>(
+            $$"""
+            {"asOf":"2026-09-21T03:10:05Z","currentTemperatureF":24.6,"relayIsOn":true,
+             "relayChangedAt":"2026-09-21T03:10:00Z","monthlyOnHours":4,"monthlyOnPercent":1,"override":null,
+             "temperatureSource":{{sourceJson}},"temperatureReadAt":"2026-09-21T03:09:58.25Z"}
+            """)!;
+
+    [Fact]
+    public void A_controller_from_before_the_fallback_is_reading_its_tanks_sensor()
+    {
+        // The live capture has no temperatureSource at all. That is the old controller doing what it always did,
+        // not a controller with no reading — which would put "heaters on, temperature unknown" on the wall.
+        var state = ControllerProjection.TankHeat(
+            ControllerJson.Parse<TankHeatStatusDto>(TankStatusJson), null, [], SnapshotFixture.Values, 33)!;
+
+        Assert.Equal("tanks", state.TemperatureSource);
+        Assert.Equal(75.542, state.TempF!.Value, 3);
+    }
+
+    [Fact]
+    public void On_the_outside_fallback_the_reading_is_carried_and_marked_as_such()
+    {
+        var state = ControllerProjection.TankHeat(TankWithSource("\"outside\""), null, [], SnapshotFixture.Values, 33)!;
+
+        Assert.Equal("outside", state.TemperatureSource);
+        Assert.Equal(24.6, state.TempF!.Value, 1);
+        Assert.Equal(new DateTimeOffset(2026, 9, 21, 3, 9, 58, 250, TimeSpan.Zero), state.TemperatureReadAt);
+    }
+
+    [Fact]
+    public void With_no_reading_the_last_value_is_not_passed_off_as_current()
+    {
+        var state = ControllerProjection.TankHeat(TankWithSource("null"), null, [], SnapshotFixture.Values, 33)!;
+
+        // The controller still sends its last value, for compatibility. On the panel that was a frozen number
+        // reading as live while the heaters sat off.
+        Assert.Null(state.TemperatureSource);
+        Assert.Null(state.TempF);
+        Assert.Null(state.TemperatureReadAt);
+        Assert.True(state.RelayOn);
+    }
+
+    [Theory]
+    [InlineData("\"TANKS\"", "tanks")]
+    [InlineData("\"Outside\"", "outside")]
+    [InlineData("\"cerbo\"", null)]
+    [InlineData("42", null)]
+    public void A_source_nobody_agreed_on_is_not_taken_for_the_tanks_sensor(string json, string? expected)
+    {
+        Assert.Equal(
+            expected,
+            ControllerProjection.TankHeat(TankWithSource(json), null, [], SnapshotFixture.Values, 33)!.TemperatureSource);
+    }
+
+    [Fact]
+    public void The_temperature_source_reaches_the_browser_in_the_shape_models_ts_expects()
+    {
+        var state = ControllerProjection.TankHeat(TankWithSource("\"outside\""), null, [], SnapshotFixture.Values, 33);
+
+        var json = JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.Contains("\"temperatureSource\":\"outside\",\"temperatureReadAt\":\"2026-09-21T03:09:58.25+00:00\"", json);
+    }
+
+    private static TankHeatStatusDto TankRead(string source, string asOf, string? readAt) =>
+        ControllerJson.Parse<TankHeatStatusDto>(
+            $$"""
+            {"asOf":"{{asOf}}","currentTemperatureF":35.1,"relayIsOn":false,"relayChangedAt":"2026-09-21T01:00:00Z",
+             "monthlyOnHours":4,"monthlyOnPercent":1,"override":null,"temperatureSource":"{{source}}",
+             "temperatureReadAt":{{(readAt is null ? "null" : $"\"{readAt}\"")}}}
+            """)!;
+
+    [Theory]
+    [InlineData("tanks")]
+    [InlineData("outside")]
+    public void A_reading_stuck_behind_a_fresh_status_is_no_reading(string source)
+    {
+        // The controller republishes every 60 s with a fresh asOf even when its reading has stopped moving.
+        var stuck = TankRead(source, "2026-09-21T03:10:05Z", "2026-09-21T02:40:00Z");
+
+        var state = ControllerProjection.TankHeat(stuck, null, [], SnapshotFixture.Values, 33)!;
+
+        Assert.Null(state.TemperatureSource);
+        Assert.Null(state.TempF);
+        Assert.Null(state.TemperatureReadAt);
+    }
+
+    [Fact]
+    public void A_reading_a_little_behind_its_status_is_still_current()
+    {
+        // Four minutes behind is inside the margin: the controller's own window is well under that.
+        var recent = TankRead("tanks", "2026-09-21T03:10:05Z", "2026-09-21T03:06:05Z");
+
+        var state = ControllerProjection.TankHeat(recent, null, [], SnapshotFixture.Values, 33)!;
+
+        Assert.Equal("tanks", state.TemperatureSource);
+        Assert.Equal(35.1, state.TempF);
+    }
+
+    [Fact]
+    public void Staleness_is_judged_on_the_controllers_own_clock_not_ours()
+    {
+        // A Pi with no real-time clock can come up hours behind. Both times are from that clock, so a reading
+        // from years ago by ours is current by its own, and must be believed.
+        var behind = TankRead("tanks", "2019-01-01T00:00:30Z", "2019-01-01T00:00:00Z");
+
+        Assert.Equal("tanks", ControllerProjection.TankHeat(behind, null, [], SnapshotFixture.Values, 33)!.TemperatureSource);
+    }
+
+    [Fact]
+    public void Tank_heat_follows_its_thresholds_when_the_status_has_no_override()
+    {
+        // The live capture predates the override, so its absence must read the same as "override": null.
+        var status = ControllerJson.Parse<TankHeatStatusDto>(TankStatusJson);
+
+        Assert.Null(ControllerProjection.TankHeat(status, null, [], SnapshotFixture.Values, 33)!.Override);
+    }
+
+    [Theory]
+    [InlineData("on")]
+    [InlineData("off")]
+    public void Tank_heat_carries_the_override_the_contract_describes(string mode)
+    {
+        var status = ControllerJson.Parse<TankHeatStatusDto>(
+            $$$"""
+            {"asOf":"2026-09-21T03:10:05Z","currentTemperatureF":38.2,"relayIsOn":false,
+             "relayChangedAt":"2026-09-21T03:10:00Z","monthlyOnHours":4,"monthlyOnPercent":1,
+             "override":{"mode":"{{{mode}}}","startedAt":"2026-09-21T03:10:00Z","endsAt":"2026-09-21T07:10:00Z"}}
+            """);
+
+        var held = ControllerProjection.TankHeat(status, null, [], SnapshotFixture.Values, 33)!.Override;
+
+        Assert.NotNull(held);
+        Assert.Equal(mode, held.Mode);
+        Assert.Equal(new DateTimeOffset(2026, 9, 21, 3, 10, 0, TimeSpan.Zero), held.StartedAt);
+        Assert.Equal(new DateTimeOffset(2026, 9, 21, 7, 10, 0, TimeSpan.Zero), held.EndsAt);
+    }
+
+    [Fact]
+    public void Tank_heat_reads_the_override_mode_whatever_its_case()
+    {
+        var status = ControllerJson.Parse<TankHeatStatusDto>(TankStatusJson)! with
+        {
+            Override = new TankHeatOverrideDto("OFF", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1)),
+        };
+
+        Assert.Equal("off", ControllerProjection.TankHeat(status, null, [], SnapshotFixture.Values, 33)!.Override!.Mode);
+    }
+
+    [Theory]
+    [InlineData("auto", true, true)]
+    [InlineData("forever", true, true)]
+    [InlineData(null, true, true)]
+    [InlineData("off", false, true)]
+    [InlineData("off", true, false)]
+    public void Tank_heat_does_not_present_an_override_it_cannot_read(string? mode, bool started, bool ends)
+    {
+        var status = ControllerJson.Parse<TankHeatStatusDto>(TankStatusJson)! with
+        {
+            Override = new TankHeatOverrideDto(
+                mode,
+                started ? DateTimeOffset.UnixEpoch : null,
+                ends ? DateTimeOffset.UnixEpoch.AddHours(1) : null),
+        };
+
+        Assert.Null(ControllerProjection.TankHeat(status, null, [], SnapshotFixture.Values, 33)!.Override);
+    }
+
+    [Fact]
+    public void Tank_heat_override_reaches_the_browser_in_the_shape_models_ts_expects()
+    {
+        var status = ControllerJson.Parse<TankHeatStatusDto>(TankStatusJson)! with
+        {
+            Override = new TankHeatOverrideDto(
+                "off",
+                new DateTimeOffset(2026, 9, 21, 3, 10, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 9, 21, 7, 10, 0, TimeSpan.Zero)),
+        };
+        var state = ControllerProjection.TankHeat(status, null, [], SnapshotFixture.Values, 33);
+
+        var json = JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.Contains(
+            "\"override\":{\"mode\":\"off\",\"startedAt\":\"2026-09-21T03:10:00+00:00\",\"endsAt\":\"2026-09-21T07:10:00+00:00\"}",
+            json);
     }
 
     [Fact]

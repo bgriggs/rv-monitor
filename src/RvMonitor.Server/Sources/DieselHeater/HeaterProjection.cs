@@ -4,7 +4,8 @@ namespace RvMonitor.Server.Sources.DieselHeater;
 
 /// <summary>
 /// Maps the manager's payloads onto the dashboard's model, translating its identifiers into the design's
-/// vocabulary — "Warm-up", "Manual Override", "Fault Lockout" — which the UI then uses verbatim.
+/// vocabulary — "Warm-up", "Manual Override", "User Control", "Fault Lockout" — which the UI then uses
+/// verbatim.
 /// </summary>
 public static class HeaterProjection
 {
@@ -18,6 +19,10 @@ public static class HeaterProjection
             ["warmUp"] = "Warm-up",
             ["hold"] = "Hold",
             ["manualOverride"] = "Manual Override",
+            // Not a kind of Manual Override: that is someone using the heater's own controls, which the
+            // manager cannot see coming and stands down for. This is someone asking the manager, which then
+            // runs the heater itself and keeps protecting the Minimum Temperature.
+            ["userControl"] = "User Control",
             ["faultLockout"] = "Fault Lockout",
             ["disabled"] = "Disabled",
         };
@@ -92,7 +97,8 @@ public static class HeaterProjection
             // Clock state is unknown without a status, and null is how the UI knows not to claim either way.
             return new DieselHeaterState(
                 null, settings?.Enabled ?? false, false, "Unknown", null, false, null, null, null, null, null,
-                null, null, null, null, null, null, null, ClockSynchronized: null, null, null, settings, events);
+                null, null, null, null, null, null, null, null, ClockSynchronized: null, null, null, settings,
+                events);
         }
 
         return new DieselHeaterState(
@@ -139,6 +145,7 @@ public static class HeaterProjection
             status.ManualOverride is null
                 ? null
                 : new HoldWindow(status.ManualOverride.StartedAt, status.ManualOverride.EndsAt),
+            UserControl(status.UserControl),
             status.Faults is null ? null : new FaultState(status.Faults.RetriesUsed, status.Faults.NextRetryAt),
             status.Fuel is null
                 ? null
@@ -170,4 +177,15 @@ public static class HeaterProjection
             settings,
             events);
     }
+
+    /// <summary>
+    /// User Control as the contract defines it, saying on or off and with both times — every User Control
+    /// ends, so one without an end, or without saying which way, is not one the UI can describe honestly. A
+    /// Heat Level is only carried while the heater is meant to be on: a level beside "held off" would read
+    /// as the heater running.
+    /// </summary>
+    private static UserControlState? UserControl(HeaterUserControlDto? dto) =>
+        dto is { On: { } on, StartedAt: { } startedAt, EndsAt: { } endsAt }
+            ? new UserControlState(on, on ? dto.HeatLevel : null, startedAt, endsAt)
+            : null;
 }

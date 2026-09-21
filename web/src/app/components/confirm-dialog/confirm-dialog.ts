@@ -156,7 +156,9 @@ import { DialogOption, DialogService } from '../../core/dialog.service';
       gap: 8px;
     }
 
+    /* 48 px like every target on the wall panel, which is where these get tapped most — in the dark. */
     .option {
+      min-height: 48px;
       padding: 13px;
       border-radius: 11px;
       border: 1px solid var(--line);
@@ -259,6 +261,7 @@ import { DialogOption, DialogService } from '../../core/dialog.service';
     }
 
     .actions .btn {
+      min-height: 48px;
       padding: 11px 18px;
     }
 

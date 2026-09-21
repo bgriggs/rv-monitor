@@ -136,8 +136,16 @@ public sealed record CirculateState(
 
 public sealed record CirculateStage(string Name, int ThresholdF, int EveryMins, int DurationSecs);
 
+/// <param name="TempF">The reading the controller is acting on, or null with none — never a stale last value.</param>
+/// <param name="TemperatureSource">
+/// "tanks", "outside" when the Tanks sensor has stopped and the controller is acting on the Outside sensor
+/// instead, or null when neither reads and it is holding the heaters on. Whether the tanks are being read is
+/// decided from this, never from <see cref="TempF"/>.
+/// </param>
 public sealed record TankHeatState(
     double? TempF,
+    string? TemperatureSource,
+    DateTimeOffset? TemperatureReadAt,
     string? SensorName,
     bool? RelayOn,
     DateTimeOffset? RelayChangedAt,
@@ -145,7 +153,14 @@ public sealed record TankHeatState(
     double? OnPercent30d,
     double? OnBelowF,
     double? OffAboveF,
+    TankHeatOverride? Override,
     IReadOnlyList<TankHeatEvent> RecentEvents);
+
+/// <summary>
+/// The relay held <see cref="Mode"/> ("on" or "off") until <see cref="EndsAt"/>, whatever the thresholds say.
+/// An "off" override still ends by itself if the tanks reach the controller's 33 °F freeze floor.
+/// </summary>
+public sealed record TankHeatOverride(string Mode, DateTimeOffset StartedAt, DateTimeOffset EndsAt);
 
 public sealed record TankHeatEvent(DateTimeOffset At, bool IsOn, double? TempF);
 
@@ -179,6 +194,7 @@ public sealed record DieselHeaterState(
     WarmUpPlan? WarmUpPlan,
     HoldWindow? Hold,
     HoldWindow? ManualOverride,
+    UserControlState? UserControl,
     FaultState? Faults,
     HeaterFuelState? Fuel,
     double? BatterySoc,
@@ -216,6 +232,12 @@ public sealed record WarmUpPlan(
 public sealed record WarmUpLevel(DateTimeOffset From, int HeatLevel);
 
 public sealed record HoldWindow(DateTimeOffset? StartedAt, DateTimeOffset? EndsAt);
+
+/// <summary>
+/// The manager running the heater the way someone asked — on at <see cref="HeatLevel"/>, or held off —
+/// until <see cref="EndsAt"/>. <see cref="HeatLevel"/> is null when <see cref="On"/> is false.
+/// </summary>
+public sealed record UserControlState(bool On, int? HeatLevel, DateTimeOffset StartedAt, DateTimeOffset EndsAt);
 
 public sealed record FaultState(int RetriesUsed, DateTimeOffset? NextRetryAt);
 

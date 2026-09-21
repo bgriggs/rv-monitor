@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MQTTnet;
 using MQTTnet.Exceptions;
 using MQTTnet.Protocol;
@@ -116,6 +117,47 @@ public abstract class MqttSourceBase(
         finally
         {
             _publishLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Subscribes to a topic again, which makes the broker send its retained message afresh, and waits up to
+    /// <paramref name="wait"/> for that copy to land. This is how a command whose reply was lost asks the
+    /// device what actually happened, rather than settling for whatever happened to arrive last. It gives up
+    /// quietly: the caller answers "unknown" whenever it cannot tell, so a failed re-read costs nothing.
+    /// </summary>
+    /// <param name="arrivals">Counts the topic's messages, which is how the wait knows the fresh copy is in.</param>
+    protected async Task RereadRetainedAsync(
+        string topic,
+        Func<long> arrivals,
+        TimeSpan wait,
+        CancellationToken cancellationToken)
+    {
+        var client = _client;
+        if (client is null || !client.IsConnected)
+        {
+            return;
+        }
+
+        var before = arrivals();
+        try
+        {
+            await client.SubscribeAsync(
+                new MqttClientSubscribeOptionsBuilder().WithTopicFilter(topic).Build(),
+                cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Anything at all: the command has already gone out, and a throw from here would turn "we cannot
+            // tell" into "failed".
+            Logger.LogWarning(ex, "{Source}: could not re-read {Topic}", SourceKey, topic);
+            return;
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        while (arrivals() == before && Stopwatch.GetElapsedTime(started) < wait)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
         }
     }
 

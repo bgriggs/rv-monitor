@@ -107,5 +107,81 @@ public class ValidationTests
     {
         Assert.Null(Validation.HeaterCommandArguments(new HeaterCommandRequest("endHold", null)));
         Assert.Null(Validation.HeaterCommandArguments(new HeaterCommandRequest("releaseOverride", null)));
+        Assert.Null(Validation.HeaterCommandArguments(new HeaterCommandRequest("releaseUserControl", null)));
+    }
+
+    [Theory]
+    [InlineData("""{"mode":"on","minutes":240}""")]
+    [InlineData("""{"mode":"off","minutes":1}""")]
+    [InlineData("""{"mode":"off","minutes":720}""")]
+    [InlineData("""{"mode":"on","minutes":60.0}""")]
+    public void A_tank_override_for_a_whole_number_of_minutes_up_to_12_hours_passes(string json)
+    {
+        Assert.Null(Validation.TankOverride(Json(json)));
+    }
+
+    [Theory]
+    [InlineData("""{"mode":"auto"}""")]
+    [InlineData("""{"mode":"auto","minutes":null}""")]
+    // The controller ignores minutes for auto. "Back to normal" must not fail over a field nobody reads.
+    [InlineData("""{"mode":"auto","minutes":5000}""")]
+    public void Ending_a_tank_override_needs_no_duration(string json)
+    {
+        Assert.Null(Validation.TankOverride(Json(json)));
+    }
+
+    [Theory]
+    [InlineData("""{"mode":"on"}""", "minutes")]
+    [InlineData("""{"mode":"off","minutes":0}""", "minutes")]
+    [InlineData("""{"mode":"off","minutes":721}""", "minutes")]
+    [InlineData("""{"mode":"on","minutes":90.5}""", "minutes")]
+    [InlineData("""{"mode":"on","minutes":"60"}""", "minutes")]
+    [InlineData("""{"mode":"forever","minutes":60}""", "mode")]
+    [InlineData("""{"mode":"ON","minutes":60}""", "mode")]
+    [InlineData("""{"mode":true,"minutes":60}""", "mode")]
+    [InlineData("""{"minutes":60}""", "mode")]
+    [InlineData("""{"mode":"on","minutes":60,"requestId":"mine"}""", "requestId")]
+    public void Tank_overrides_outside_the_controllers_rules_are_refused(string json, string naming)
+    {
+        var error = Validation.TankOverride(Json(json));
+
+        Assert.NotNull(error);
+        Assert.Contains(naming, error);
+    }
+
+    [Theory]
+    [InlineData("""{"on":true,"heatLevel":1,"minutes":60}""")]
+    [InlineData("""{"on":true,"heatLevel":4,"minutes":720}""")]
+    [InlineData("""{"on":false,"minutes":120}""")]
+    // The manager ignores the Heat Level when the heater is to be off, so it is not checked then either.
+    [InlineData("""{"on":false,"heatLevel":9,"minutes":120}""")]
+    public void Set_heater_follows_the_managers_bounds(string json)
+    {
+        Assert.Null(Validation.HeaterCommandArguments(new HeaterCommandRequest("setHeater", Json(json))));
+    }
+
+    [Theory]
+    [InlineData("""{"on":true,"minutes":60}""", "heatLevel")]
+    [InlineData("""{"on":true,"heatLevel":0,"minutes":60}""", "heatLevel")]
+    [InlineData("""{"on":true,"heatLevel":5,"minutes":60}""", "heatLevel")]
+    [InlineData("""{"on":true,"heatLevel":2.5,"minutes":60}""", "heatLevel")]
+    [InlineData("""{"on":true,"heatLevel":3}""", "minutes")]
+    [InlineData("""{"on":false}""", "minutes")]
+    [InlineData("""{"on":false,"minutes":721}""", "minutes")]
+    [InlineData("""{"on":true,"heatLevel":3,"minutes":0}""", "minutes")]
+    [InlineData("""{"on":"yes","heatLevel":3,"minutes":60}""", "on")]
+    [InlineData("""{"heatLevel":3,"minutes":60}""", "on")]
+    public void Set_heater_outside_the_managers_bounds_is_refused(string json, string naming)
+    {
+        var error = Validation.HeaterCommandArguments(new HeaterCommandRequest("setHeater", Json(json)));
+
+        Assert.NotNull(error);
+        Assert.Contains(naming, error);
+    }
+
+    [Fact]
+    public void Set_heater_without_arguments_is_refused()
+    {
+        Assert.NotNull(Validation.HeaterCommandArguments(new HeaterCommandRequest("setHeater", null)));
     }
 }

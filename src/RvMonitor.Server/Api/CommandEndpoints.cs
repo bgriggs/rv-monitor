@@ -78,6 +78,20 @@ public static class CommandEndpoints
             return Respond(await commands.TankHeatConfigAsync(edit, Client(http), ct));
         });
 
+        api.MapPost("/tank-heat/override", async (
+            JsonObject body,
+            CommandService commands,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (Validation.TankOverride(body) is { } error)
+            {
+                return Fail(error);
+            }
+
+            return Respond(await commands.TankOverrideAsync(TankOverrideRequest.From(body), Client(http), ct));
+        });
+
         api.MapPost("/diesel-heater/config", async (
             JsonObject edit,
             CommandService commands,
@@ -101,7 +115,7 @@ public static class CommandEndpoints
             string[] allowed =
             [
                 "releaseOverride", "clearFaultLockout", "endHold", "setAway", "recordFuelMeasurement",
-                "resetFuelConsumed",
+                "resetFuelConsumed", ControlOutcome.SetHeater, ControlOutcome.ReleaseUserControl,
             ];
 
             if (!allowed.Contains(request.Command))
@@ -270,8 +284,53 @@ public static class Validation
         // The Aux Tank is 23.5 cm deep inside (24.1 cm outside, 3 mm walls), so a depth beyond that cannot be a
         // measurement of it. The heater manager refuses the same bound.
         "recordFuelMeasurement" => Number(request.Arguments?["fuelDepthCm"], 0.1, 23.5, "fuelDepthCm"),
+        ControlOutcome.SetHeater => SetHeater(request.Arguments),
         _ => null,
     };
+
+    /// <summary>
+    /// A tank heater override: "on" or "off" for 1 to 720 minutes, or "auto" to end one. The controller
+    /// ignores minutes for "auto", so they are not checked for it either — "back to normal" must never fail
+    /// over a field it does not use.
+    /// </summary>
+    public static string? TankOverride(JsonObject body)
+    {
+        foreach (var (key, _) in body)
+        {
+            if (key is not ("mode" or "minutes"))
+            {
+                return $"Unknown field '{key}'.";
+            }
+        }
+
+        if (body["mode"] is not JsonValue modeValue
+            || !modeValue.TryGetValue<string>(out var mode)
+            || mode is not ("on" or "off" or "auto"))
+        {
+            return "'mode' must be on, off or auto.";
+        }
+
+        return mode == "auto" ? null : WholeNumber(body["minutes"], 1, 720, "minutes");
+    }
+
+    /// <summary>
+    /// Mirrors the manager's bounds: HeatModel.LowestHeatLevel and HighestHeatLevel are 1 and 4, and every
+    /// User Control ends, within 12 hours. The Heat Level only matters when the heater is to be on.
+    /// </summary>
+    private static string? SetHeater(JsonObject? arguments)
+    {
+        if (arguments?["on"] is not JsonValue onValue || !onValue.TryGetValue<bool>(out var on))
+        {
+            return "'on' must be true or false.";
+        }
+
+        if (on && WholeNumber(arguments["heatLevel"], 1, 4, "heatLevel") is { } levelError)
+        {
+            return levelError;
+        }
+
+        return WholeNumber(arguments["minutes"], 1, 720, "minutes");
+    }
 
     private static string? WakeTarget(JsonNode? value)
     {

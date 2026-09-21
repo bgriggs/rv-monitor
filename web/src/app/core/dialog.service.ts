@@ -8,6 +8,16 @@ export interface DialogOption {
   note?: string;
   /** Passed back to run() when this option is chosen. */
   value?: unknown;
+  /**
+   * A second choice this one leads to, as a heater run's duration follows its Heat Level. Choosing it
+   * shows these options in place of the first, so one dialog carries both without a row of buttons.
+   */
+  then?: { message: string; options: DialogOption[] };
+  /**
+   * How the confirm step reads once this is chosen, where it differs from the dialog's own — so "hold the
+   * tank heaters off" can say exactly what it will do, in the alarm tone, while "on" stays calm.
+   */
+  confirm?: Partial<Pick<DialogRequest, 'message' | 'cta' | 'tone' | 'pendingLabel'>>;
 }
 
 export interface DialogRequest {
@@ -22,6 +32,18 @@ export interface DialogRequest {
   input?: { label: string; unit: string; placeholder?: string; validate: (raw: string) => string | null };
   run: (choice: { option?: DialogOption; input?: string }) => Promise<CommandOutcome>;
 }
+
+/**
+ * How long a dialog may sit at pending before it stops holding the screen. Comfortably above the longest
+ * legitimate wait — User Control, 35 s for the manager plus the status re-read — because on the wall panel a
+ * pending dialog has no buttons, and the tablet is a locked kiosk nobody can reload by hand.
+ */
+export const PENDING_LIMIT_MS = 60_000;
+
+const STILL_WAITING =
+  'No answer after a minute. The command may have gone through, so check before trying again.';
+
+const RUN_FAILED = 'The dashboard hit an error before sending that, so nothing was sent.';
 
 interface OpenDialog extends DialogRequest {
   /** Identifies this dialog, so a late outcome cannot be applied to whatever was opened after it. */
@@ -51,7 +73,9 @@ export class DialogService {
     this._dialog.set({
       ...request,
       id: this.nextId++,
-      phase: request.options?.length ? 'options' : 'confirm',
+      // A list of choices that turns out empty stays at the choosing step, where Cancel is the only way on,
+      // rather than skipping to a Confirm with nothing to send.
+      phase: request.options ? 'options' : 'confirm',
       inputValue: '',
       inputError: null,
       failure: null,
@@ -63,7 +87,11 @@ export class DialogService {
     if (!dialog) {
       return;
     }
-    this._dialog.set({ ...dialog, chosen: option, phase: 'confirm' });
+    if (option.then) {
+      this._dialog.set({ ...dialog, message: option.then.message, options: option.then.options });
+      return;
+    }
+    this._dialog.set({ ...dialog, ...option.confirm, chosen: option, phase: 'confirm' });
   }
 
   setInput(value: string): void {
@@ -80,7 +108,8 @@ export class DialogService {
 
   async confirm(): Promise<void> {
     const dialog = this._dialog();
-    if (!dialog || dialog.phase === 'pending') {
+    // Only from the confirm step: never while still choosing, never twice, never again once answered.
+    if (!dialog || dialog.phase !== 'confirm') {
       return;
     }
 
@@ -93,10 +122,45 @@ export class DialogService {
     }
 
     this._dialog.set({ ...dialog, phase: 'pending' });
-    const outcome = await dialog.run({ option: dialog.chosen, input: dialog.inputValue });
 
+    // Pending has no buttons, so nothing may leave a dialog there for good: not a run() that throws, and
+    // not one that never settles. Either would cover a locked kiosk until someone power-cycled it.
+    const running = this.settle(dialog);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const gaveUp = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), PENDING_LIMIT_MS)));
+    const first = await Promise.race([running, gaveUp]);
+    clearTimeout(timer);
+
+    if (first) {
+      this.apply(dialog, first, 'pending');
+      return;
+    }
+
+    if (this._dialog()?.id === dialog.id) {
+      this._dialog.set({ ...dialog, phase: 'unknown', failure: STILL_WAITING });
+    }
+
+    // Still listening: a late answer is the real one, and replaces "no answer" if that is still showing.
+    this.apply(dialog, await running, 'unknown');
+  }
+
+  /** Runs the command, turning a throw into a failure: it happened before anything was sent. */
+  private async settle(dialog: OpenDialog): Promise<CommandOutcome> {
+    try {
+      return await dialog.run({ option: dialog.chosen, input: dialog.inputValue });
+    } catch {
+      return { ok: false, message: RUN_FAILED };
+    }
+  }
+
+  /**
+   * Shows an outcome on the dialog that asked for it, if that is still on screen in the phase it was left in.
+   * @param expected The phase this dialog was left in while the outcome was awaited.
+   */
+  private apply(dialog: OpenDialog, outcome: CommandOutcome, expected: DialogPhase): void {
     // The dialog may have been closed, or replaced by another, while the device was thinking.
-    if (this._dialog()?.id !== dialog.id) {
+    const current = this._dialog();
+    if (current?.id !== dialog.id || current.phase !== expected) {
       if (outcome.ok) {
         this.showToast(outcome.message ?? 'Done');
       }

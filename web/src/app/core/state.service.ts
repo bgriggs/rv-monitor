@@ -5,6 +5,10 @@ import { RvState, SourceHealth, SourceStatus } from './models';
 /** The Angular dev server runs on 4200; in production the API serves the app from the same origin. */
 export const API_BASE = location.port === '4200' ? `http://${location.hostname}:5080` : '';
 
+const LOST_ANSWER =
+  'The connection to the dashboard dropped before the answer came back. The command may have gone through, '
+  + 'so check before trying again.';
+
 export interface CommandOutcome {
   ok: boolean;
   /**
@@ -72,6 +76,11 @@ export class StateService {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
 
+      // A server-side failure is not the device refusing: the request may well have been sent on before it.
+      if (response.status >= 500) {
+        return { ok: false, unknown: true, message: LOST_ANSWER };
+      }
+
       const text = await response.text();
       const payload = text ? (JSON.parse(text) as { ok?: boolean; unknown?: boolean; message?: string }) : {};
       return {
@@ -79,8 +88,11 @@ export class StateService {
         unknown: payload.unknown === true,
         message: payload.message,
       };
-    } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : 'The dashboard could not be reached.' };
+    } catch {
+      // The request may have reached the dashboard, and the device, before the connection went. The wall
+      // panel is on Wi-Fi and a User Control can take 40 s to answer, so this is a real case, and "Not
+      // applied" would be the wrong thing to tell someone whose heater is in fact being held off.
+      return { ok: false, unknown: true, message: LOST_ANSWER };
     }
   }
 

@@ -147,8 +147,24 @@ export interface TankHeatEvent {
   tempF: number | null;
 }
 
+/** The relay held on or off until `endsAt`, whatever the thresholds say. An "off" one still ends by itself
+ *  if the tanks reach the controller's 33 °F freeze floor. */
+export interface TankHeatOverride {
+  mode: 'on' | 'off';
+  startedAt: string;
+  endsAt: string;
+}
+
 export interface TankHeatState {
+  /** The reading the controller is acting on, or null with none — never a stale last value. */
   tempF: number | null;
+  /**
+   * "outside" when the Tanks sensor has stopped and the controller is acting on the Outside sensor instead; null
+   * when neither reads and it is holding the heaters on. Whether the tanks are being read is decided from this,
+   * never from `tempF`.
+   */
+  temperatureSource: 'tanks' | 'outside' | null;
+  temperatureReadAt: string | null;
   sensorName: string | null;
   relayOn: boolean | null;
   relayChangedAt: string | null;
@@ -156,6 +172,8 @@ export interface TankHeatState {
   onPercent30d: number | null;
   onBelowF: number | null;
   offAboveF: number | null;
+  /** Null while the controller is following its thresholds. */
+  override: TankHeatOverride | null;
   recentEvents: TankHeatEvent[];
 }
 
@@ -207,6 +225,14 @@ export interface WarmUpPlan {
 export interface HoldWindow {
   startedAt: string | null;
   endsAt: string | null;
+}
+
+/** The manager running the heater the way someone asked, until `endsAt`. `heatLevel` is null when held off. */
+export interface UserControlState {
+  on: boolean;
+  heatLevel: number | null;
+  startedAt: string;
+  endsAt: string;
 }
 
 export interface FaultState {
@@ -276,6 +302,8 @@ export interface DieselHeaterState {
   warmUpPlan: WarmUpPlan | null;
   hold: HoldWindow | null;
   manualOverride: HoldWindow | null;
+  /** Null outside User Control. */
+  userControl: UserControlState | null;
   faults: FaultState | null;
   fuel: HeaterFuelState | null;
   batterySoc: number | null;
@@ -302,6 +330,17 @@ export interface RvState {
   tankHeat: TankHeatState | null;
   fuelPump: FuelPumpState | null;
   dieselHeater: DieselHeaterState | null;
+}
+
+/**
+ * True when the tank controller has reported, and what it reported is that it has no current reading — so it
+ * is holding the heat on, or acting on a reading the server judged stuck. Decided from `temperatureSource`,
+ * never from `tempF`. A controller that has not reported at all yet (`relayOn` still null, with only its
+ * settings in) is not "not reading": nothing is known either way, and saying the heaters are off would be a
+ * claim with nothing behind it.
+ */
+export function tankNotReading(tank: TankHeatState | null | undefined): boolean {
+  return !!tank && tank.relayOn !== null && tank.temperatureSource === null;
 }
 
 /** Source keys, matching RvMonitor.Server.Sources.SourceKeys. */

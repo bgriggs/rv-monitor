@@ -12,7 +12,7 @@ import { RouterLink } from '@angular/router';
 import { PowerFlow } from '../../components/power-flow/power-flow';
 import { ControlsService } from '../../core/controls.service';
 import { EMPTY, atTime, barWidth, hm, num, relative, temp, watts } from '../../core/format';
-import { SOURCE } from '../../core/models';
+import { SOURCE, tankNotReading } from '../../core/models';
 import { StateService } from '../../core/state.service';
 
 /** Freezing, in °F: at or below this the design turns a sensor amber. */
@@ -577,7 +577,8 @@ export class OverviewScreen {
 
     return {
       activity: h.activity,
-      tone: stale ? 'stale' : this.activityTone(h.activity),
+      // A User Control that does not say which way is treated as the worrying way.
+      tone: stale ? 'stale' : this.activityTone(h.activity, h.userControl?.on !== true),
       pulse: h.activity === 'Fault Lockout',
       since: h.activitySince ? `since ${atTime(h.activitySince)} · ${relative(h.activitySince, this.state.now())}` : '',
       cabin: temp(h.cabin?.temperatureF),
@@ -597,7 +598,7 @@ export class OverviewScreen {
       level: level === null ? 'Heat Level —' : `Heat Level ${level}`,
       next: this.nextThing(h),
       wakeTime: h.settings?.wakeTarget.time ?? EMPTY,
-      // Labelled with what pressing it does, not with the state it is in.
+      // Labeled with what pressing it does, not with the state it is in.
       awayCta: h.away ? 'Turn Away off…' : 'Turn Away on…',
       staleBanner: stale
         ? status === 'offline'
@@ -664,18 +665,27 @@ export class OverviewScreen {
       // relayOn is nullable on purpose: "not reported" is not "off".
       tank: tankStale || tank?.relayOn === null || tank?.relayOn === undefined
         ? 'Unknown'
-        : tank.relayOn
-          ? 'Heaters on'
-          : 'Heaters off',
+        : tank.override
+          ? `Held ${tank.override.mode}`
+          : tank.relayOn
+            ? 'Heaters on'
+            : 'Heaters off',
       tankTone: tankStale || tank?.relayOn === null || tank?.relayOn === undefined
         ? 'stale'
-        : tank.relayOn
+        : tank.relayOn || tank.override?.mode === 'off'
           ? 'warn'
           : 'calm',
-      tankDetail:
-        tank?.tempF === null || tank?.tempF === undefined
+      // During an override the thresholds are suspended, so quoting them would make a cold tank look like a fault.
+      // Whether the tanks are being read comes from the source the controller names, never from a missing tempF.
+      tankDetail: tankNotReading(tank)
+        ? `No current temperature from either sensor — heaters ${tank?.relayOn ? 'held on' : 'off'}`
+        : tank?.tempF === null || tank?.tempF === undefined
           ? 'No temperature reported'
-          : `${tank.sensorName ?? 'Sensor'} ${temp(tank.tempF)}°F · on at or below ${num(tank.onBelowF, 0)}°F`,
+          : `${tank.temperatureSource === 'outside' ? 'Tank sensor out, Outside' : (tank.sensorName ?? 'Sensor')} ${temp(tank.tempF)}°F · ${
+              tank.override
+                ? `held ${tank.override.mode} until ${atTime(tank.override.endsAt)}`
+                : `on at or below ${num(tank.onBelowF, 0)}°F`
+            }`,
       tankChanged: tank?.relayChangedAt ? relative(tank.relayChangedAt, this.state.now()) : EMPTY,
     };
   });
@@ -765,11 +775,14 @@ export class OverviewScreen {
    */
   private endDrag: () => void = () => {};
 
-  private activityTone(activity: string): string {
+  private activityTone(activity: string, heldOff: boolean): string {
     switch (activity) {
       case 'Warm-up':
       case 'Hold':
         return 'ok';
+      // Held off is heat taken away, so it reads as a warning; run on, it is doing what was asked.
+      case 'User Control':
+        return heldOff ? 'warn' : 'ok';
       case 'Manual Override':
         return 'warn';
       case 'Fault Lockout':
@@ -794,6 +807,8 @@ export class OverviewScreen {
         return h.hold?.endsAt ? `Holding until ${atTime(h.hold.endsAt)}` : 'Holding the target';
       case 'Manual Override':
         return h.manualOverride?.endsAt ? `Service resumes at ${atTime(h.manualOverride.endsAt)}` : 'Service paused';
+      case 'User Control':
+        return h.userControl ? `Normal control resumes at ${atTime(h.userControl.endsAt)}` : 'Normal control resumes later';
       case 'Fault Lockout':
         return 'Nothing will start it until cleared';
       case 'Disabled':

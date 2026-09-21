@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { DialogService } from '../../core/dialog.service';
+import { ControlsService } from '../../core/controls.service';
 import { EMPTY, barWidth, ms, num } from '../../core/format';
 import { SOURCE } from '../../core/models';
 import { StateService } from '../../core/state.service';
@@ -277,7 +277,7 @@ import { StateService } from '../../core/state.service';
 })
 export class HeaterFuelScreen {
   private readonly state = inject(StateService);
-  private readonly dialogs = inject(DialogService);
+  private readonly controls = inject(ControlsService);
 
   protected readonly live = computed(() => this.state.isLive(SOURCE.fuelPump));
 
@@ -322,12 +322,7 @@ export class HeaterFuelScreen {
     () => !this.state.isLive(SOURCE.fuelPump) || (this.state.state()?.fuelPump?.failsafe ?? false),
   );
 
-  protected readonly limitText = computed(() => {
-    const limit = this.state.state()?.fuelPump?.manualRunLimitSecs;
-    return limit === null || limit === undefined
-      ? 'its'
-      : `${Math.floor(limit / 60)} min ${limit % 60} s`;
-  });
+  protected readonly limitText = computed(() => this.controls.pumpLimitText());
 
   /** Counts down only for a run the dashboard is bounding — the backend enforces the same limit. */
   protected readonly countdown = computed(() => {
@@ -358,44 +353,15 @@ export class HeaterFuelScreen {
   });
 
   protected pumpOn(): void {
-    this.dialogs.open({
-      title: 'Run the transfer pump?',
-      message:
-        `This fills the Aux Tank from the main tank and puts the controller in Manual. It stops `
-        + `automatically after ${this.limitText()} — the controller latches a fail-safe at four minutes, `
-        + `and clearing that needs a physical power cycle in the RV.`,
-      cta: 'Pump ON',
-      tone: 'ok',
-      pendingLabel: 'Starting the pump…',
-      run: async () => this.state.send('/api/fuel-pump/on'),
-    });
+    this.controls.pumpOn();
   }
 
   protected pumpOff(): void {
-    this.dialogs.open({
-      title: 'Stop the pump?',
-      message: 'The pump stops and the controller stays in Manual until you return it to Auto.',
-      cta: 'Pump OFF',
-      tone: 'alarm',
-      pendingLabel: 'Stopping the pump…',
-      run: async () => this.state.send('/api/fuel-pump/off'),
-    });
+    this.controls.pumpOff();
   }
 
   protected pumpAuto(): void {
-    const level = this.state.state()?.fuelPump?.levelPct;
-    this.dialogs.open({
-      title: 'Return the pump to Auto?',
-      message:
-        level !== null && level !== undefined && level < 30
-          ? `The controller takes over again. The tank is at ${num(level, 1)} %, below the 30 % refill `
-            + 'point, so it will start a fill straight away.'
-          : 'The controller takes over again and refills the tank by itself below 30 %.',
-      cta: 'Return to Auto',
-      tone: 'ok',
-      pendingLabel: 'Handing the pump back…',
-      run: async () => this.state.send('/api/fuel-pump/auto'),
-    });
+    this.controls.pumpAuto();
   }
 
   private description(state: string): string {

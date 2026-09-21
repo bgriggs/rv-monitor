@@ -20,6 +20,7 @@ public sealed class TankHeatSource(
     private TankHeatConfigDto? _config;
     private IReadOnlyList<TankHeatEventDto> _events = [];
     private DateTimeOffset _lastEventPoll = DateTimeOffset.MinValue;
+    private long _statusArrivals;
 
     public TankHeatStatusDto? Status => Volatile.Read(ref _status);
 
@@ -29,11 +30,26 @@ public sealed class TankHeatSource(
 
     public event Action<ConfigSetResultDto>? ConfigResultReceived;
 
+    public event Action<TankOverrideResultDto>? OverrideResultReceived;
+
     public string StatusTopic => $"{_options.TopicPrefix}/status";
     public string ConfigTopic => $"{_options.TopicPrefix}/config";
     public string ConfigSetTopic => $"{_options.TopicPrefix}/config/set";
     public string ConfigResultTopic => $"{_options.TopicPrefix}/config/set/result";
+    public string OverrideSetTopic => $"{_options.TopicPrefix}/override/set";
+    public string OverrideResultTopic => $"{_options.TopicPrefix}/override/set/result";
     public string AvailabilityTopic => $"{_options.TopicPrefix}/availability";
+
+    /// <summary>
+    /// Has the broker send the retained status again and returns it once it lands, or after
+    /// <paramref name="wait"/> with whatever is held. The override reply goes out at QoS 0, so this is
+    /// what a lost one falls back on.
+    /// </summary>
+    public async Task<TankHeatStatusDto?> RereadStatusAsync(TimeSpan wait, CancellationToken cancellationToken)
+    {
+        await RereadRetainedAsync(StatusTopic, () => Interlocked.Read(ref _statusArrivals), wait, cancellationToken);
+        return Status;
+    }
 
     protected override MqttClientOptions BuildOptions() =>
         new MqttClientOptionsBuilder()
@@ -50,6 +66,7 @@ public sealed class TankHeatSource(
                 .WithTopicFilter(StatusTopic)
                 .WithTopicFilter(ConfigTopic)
                 .WithTopicFilter(ConfigResultTopic)
+                .WithTopicFilter(OverrideResultTopic)
                 .WithTopicFilter(AvailabilityTopic)
                 .Build(),
             cancellationToken);
@@ -68,6 +85,7 @@ public sealed class TankHeatSource(
             if (ParsePayload<TankHeatStatusDto>(topic, payload) is { } status)
             {
                 Volatile.Write(ref _status, status);
+                Interlocked.Increment(ref _statusArrivals);
                 Tracker.StatusReceived(SourceKey, status.AsOf, retained);
             }
         }
@@ -83,6 +101,22 @@ public sealed class TankHeatSource(
             if (ParsePayload<ConfigSetResultDto>(topic, payload) is { } result)
             {
                 ConfigResultReceived?.Invoke(result);
+            }
+        }
+        else if (topic == OverrideResultTopic)
+        {
+            if (ParsePayload<TankOverrideResultDto>(topic, payload) is { } result)
+            {
+                // The reply carries the override now in force. The contract promises a status only for relay
+                // changes, and an override that leaves the relay where it was may not publish one, so the
+                // reply is adopted rather than leaving the card on the old override for up to a minute. The
+                // next status replaces it either way. Anyone's reply counts: it is the controller's own word.
+                if (result.Success && Status is { } status)
+                {
+                    Volatile.Write(ref _status, status with { Override = result.Override });
+                }
+
+                OverrideResultReceived?.Invoke(result);
             }
         }
 
@@ -108,6 +142,8 @@ public sealed class TankHeatSource(
             using var http = httpClientFactory.CreateClient();
             http.Timeout = TimeSpan.FromSeconds(8);
             var payload = await http.GetStringAsync(_options.StatusUrl, cancellationToken);
+            // Only the event log is taken from here. The endpoint also carries the override, but up to a minute
+            // late: the override comes from the MQTT status alone, which a slow poll must never overwrite.
             if (ControllerJson.Parse<TankHeatHttpStatusDto>(payload) is { RecentEvents: { } events })
             {
                 Volatile.Write(ref _events, events);

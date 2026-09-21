@@ -1,49 +1,55 @@
-<div class="shell">
-  <header class="header">
-    <div class="wordmark">
-      <span class="name">Boondock</span>
-      <span class="sub">RV systems</span>
-    </div>
-    <div class="clock mono">{{ clock() }}</div>
-    <div class="spacer"></div>
-    <button type="button" class="theme" (click)="toggleTheme()">
-      {{ theme() === 'dark' ? 'Light theme' : 'Dark theme' }}
-    </button>
-  </header>
-
-  @if (alerts().length) {
-    <div class="alert-strip nobar">
-      @for (alert of alerts(); track alert.key) {
-        <div class="pill tint" [class]="'tone-' + alert.tone">
-          <span class="dot" [class.pulse]="alert.tone === 'alarm' || alert.tone === 'stale'"></span>
-          <span class="label tone-fg">{{ alert.label }}</span>
-          <span class="detail">{{ alert.detail }}</span>
-        </div>
-      }
-    </div>
-  }
-
-  <div class="body">
-    <nav class="nav">
-      @for (item of nav; track item.id) {
-        <a
-          class="nav-item"
-          [routerLink]="item.path"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: item.path === '/' }"
-        >
-          <span class="nav-dot" [class]="dots()[item.id] ? 'tone-' + dots()[item.id] : 'tone-none'"></span>
-          <span class="nav-label">{{ item.label }}</span>
-        </a>
-      }
+@if (bare()) {
+  <!-- The wall panel owns the whole screen: the tablet must have nothing to navigate away with. -->
+  <router-outlet />
+} @else {
+  <div class="shell">
+    <header class="header">
+      <div class="wordmark">
+        <span class="name">Boondock</span>
+        <span class="sub">RV systems</span>
+      </div>
+      <div class="clock mono">{{ clock() }}</div>
       <div class="spacer"></div>
-      <div class="nav-foot">Local network only.<br />No login — controls confirm.</div>
-    </nav>
+      <button type="button" class="theme" (click)="toggleTheme()">
+        {{ theme() === 'dark' ? 'Light theme' : 'Dark theme' }}
+      </button>
+    </header>
 
-    <main class="main">
-      <router-outlet />
-    </main>
+    @if (alerts().length) {
+      <div class="alert-strip nobar">
+        @for (alert of alerts(); track alert.key) {
+          <div class="pill tint" [class]="'tone-' + alert.tone">
+            <span class="dot" [class.pulse]="alert.tone === 'alarm' || alert.tone === 'stale'"></span>
+            <span class="label tone-fg">{{ alert.label }}</span>
+            <span class="detail">{{ alert.detail }}</span>
+          </div>
+        }
+      </div>
+    }
+
+    <div class="body">
+      <nav class="nav">
+        @for (item of nav; track item.id) {
+          <a
+            class="nav-item"
+            [routerLink]="item.path"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: item.path === '/' }"
+            [target]="item.newTab ? '_blank' : '_self'"
+          >
+            <span class="nav-dot" [class]="dots()[item.id] ? 'tone-' + dots()[item.id] : 'tone-none'"></span>
+            <span class="nav-label">{{ item.label }}</span>
+          </a>
+        }
+        <div class="spacer"></div>
+        <div class="nav-foot">Local network only.<br />No login — controls confirm.</div>
+      </nav>
+
+      <main class="main">
+        <router-outlet />
+      </main>
+    </div>
   </div>
+}
 
-  <app-confirm-dialog />
-</div>
+<app-confirm-dialog />

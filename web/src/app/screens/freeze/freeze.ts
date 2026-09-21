@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ControlsService } from '../../core/controls.service';
 import { DialogService } from '../../core/dialog.service';
-import { EMPTY, atDateTime, num, relative, temp } from '../../core/format';
-import { SOURCE } from '../../core/models';
+import { EMPTY, atDateTime, atTime, num, relative, temp } from '../../core/format';
+import { SOURCE, tankNotReading } from '../../core/models';
 import { StateService } from '../../core/state.service';
 
 @Component({
@@ -142,9 +143,34 @@ import { StateService } from '../../core/state.service';
           <span class="mono thirty-value">{{ tank().thirtyDays }}</span>
         </div>
 
+        @if (tank().fallback; as fallback) {
+          <div class="block" [class]="'tone-' + fallback.tone">
+            <span class="block-body"><b class="tone-fg">{{ fallback.title }}</b> · {{ fallback.body }}</span>
+          </div>
+        }
+
         @if (tankStaleBanner(); as banner) {
           <div class="banner-stale">{{ banner }}</div>
         }
+
+        <div class="section">
+          <div class="head">
+            <span class="section-title">Override</span>
+            <button type="button" class="btn-small" [disabled]="!tankLive()" (click)="override()">
+              {{ tank().held ? 'Change or end…' : 'Hold on or off…' }}
+            </button>
+          </div>
+          @if (tank().held; as held) {
+            <div class="block" [class]="'tone-' + held.tone">
+              <span class="block-body"><b class="tone-fg">{{ held.title }}</b> · {{ held.body }}</span>
+            </div>
+          } @else {
+            <p class="note">
+              Following the thresholds. An override holds the heaters on or off for up to 8 hours, whatever the
+              thresholds say, and then hands back by itself.
+            </p>
+          }
+        </div>
 
         <div class="section">
           <div class="head">
@@ -421,6 +447,7 @@ import { StateService } from '../../core/state.service';
 export class FreezeScreen {
   private readonly state = inject(StateService);
   private readonly dialogs = inject(DialogService);
+  private readonly controls = inject(ControlsService);
 
   protected readonly circLive = computed(() => this.state.isLive(SOURCE.circulate));
   protected readonly tankLive = computed(() => this.state.isLive(SOURCE.tankHeat));
@@ -603,6 +630,10 @@ export class FreezeScreen {
     });
   }
 
+  protected override(): void {
+    this.controls.setTankOverride();
+  }
+
   protected readonly circStaleBanner = computed(() => this.banner(SOURCE.circulate, 'circulation controller'));
   protected readonly tankStaleBanner = computed(() => this.banner(SOURCE.tankHeat, 'tank heater controller'));
 
@@ -649,14 +680,68 @@ export class FreezeScreen {
     const stale = !this.state.isLive(SOURCE.tankHeat);
     const on = t?.relayOn ?? false;
     const now = this.state.now();
+    const held = t?.override ?? null;
+
+    // Which sensor the controller is acting on decides whether the tanks are being read — never a missing tempF.
+    const outside = !!t && t.temperatureSource === 'outside';
+    const noReading = tankNotReading(t);
 
     return {
-      sensorLabel: t?.sensorName ? `${t.sensorName} sensor` : 'Tank sensor',
+      // Named outright: the sensor name is found by matching temperatures, which on the fallback could land on
+      // the Tanks sensor's last value and call it the stand-in.
+      sensorLabel: outside
+        ? 'Outside sensor, standing in'
+        : noReading
+          ? 'No sensor reading'
+          : t?.sensorName ? `${t.sensorName} sensor` : 'Tank sensor',
       temp: stale ? EMPTY : temp(t?.tempF),
-      tempTone: stale ? 'stale' : (t?.tempF ?? 99) <= (t?.onBelowF ?? 34) ? 'warn' : 'calm',
+      tempTone: stale ? 'stale' : noReading || (t?.tempF ?? 99) <= (t?.onBelowF ?? 34) ? 'warn' : 'calm',
+      fallback: outside
+        ? {
+            tone: stale ? 'stale' : 'warn',
+            title: 'Tank sensor not reading',
+            body:
+              'The controller is acting on the Outside sensor instead, against the same thresholds'
+              + (t?.temperatureReadAt ? `, read ${relative(t.temperatureReadAt, now)}` : '')
+              + '. The bay usually runs warmer than outside, so this errs toward heat.',
+          }
+        : noReading
+          ? {
+              tone: stale ? 'stale' : 'warn',
+              title: 'Tank temperature unknown',
+              // Normally the controller holds the heat on with no reading; a reading the server judged stuck is
+              // the exception, so this goes by what the relay is actually doing.
+              body: t?.relayOn
+                ? 'Neither the Tanks nor the Outside sensor has a current reading, so the controller holds the '
+                  + 'heaters on until one returns. An override cannot hold them off meanwhile.'
+                : 'Neither the Tanks nor the Outside sensor has a current reading, and the heaters are off. Check '
+                  + 'the tank bay and the controller.',
+            }
+          : null,
       // relayOn is nullable on purpose: "not reported" is not "off".
-      state: stale || t?.relayOn === null || t?.relayOn === undefined ? 'Unknown' : on ? 'Heaters on' : 'Heaters off',
-      tone: stale || t?.relayOn === null || t?.relayOn === undefined ? 'stale' : on ? 'warn' : 'calm',
+      state: stale || t?.relayOn === null || t?.relayOn === undefined
+        ? 'Unknown'
+        : held
+          ? `Held ${held.mode}`
+          : on
+            ? 'Heaters on'
+            : 'Heaters off',
+      held: held
+        ? {
+            tone: stale ? 'stale' : 'warn',
+            title: `Held ${held.mode} until ${atTime(held.endsAt)}`,
+            body: held.mode === 'off'
+              ? 'The thresholds are suspended until then. If the tanks fall to 33 °F the override ends there '
+                + 'and the thresholds take over again.'
+              : 'The heaters stay on whatever the thresholds say, and go back to them at that time.',
+          }
+        : null,
+      // Held off reads as a warning like everywhere else, whatever the relay happens to be doing.
+      tone: stale || t?.relayOn === null || t?.relayOn === undefined
+        ? 'stale'
+        : on || held?.mode === 'off'
+          ? 'warn'
+          : 'calm',
       changed: t?.relayChangedAt ? relative(t.relayChangedAt, now) : EMPTY,
       thresholds:
         t?.onBelowF === null || t?.onBelowF === undefined
