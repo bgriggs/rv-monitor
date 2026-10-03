@@ -44,6 +44,24 @@ public sealed class PanelOptions
     /// </summary>
     public double CabinMarginF { get; set; } = 5;
 
-    /// <summary>How long to give the tablet before giving up on a command.</summary>
-    public int TimeoutSeconds { get; set; } = 5;
+    /// <summary>
+    /// Where the delivered alarms are kept, so a restart does not announce a standing one again. Empty
+    /// means a sensible per-user path. It must sit OUTSIDE the deploy folder: a deploy moves that folder
+    /// aside wholesale, which would throw the file away on the very restarts this exists for.
+    /// </summary>
+    public string StateFile { get; set; } = "";
+
+    /// <summary>
+    /// How old a saved delivery may be and still be honored after a restart. A deploy restarts in seconds,
+    /// so this only has to outlast that; anything older is dropped and may be announced once more. Kept
+    /// short because the alternative is worse: a delivery honored indefinitely can silence a real alarm.
+    /// </summary>
+    public double RestoreWindowHours { get; set; } = 12;
+
+    /// <summary>
+    /// How long one whole wake may take, across all four of its commands. Raised from 5 when stopping the
+    /// screensaver became one of them: a tablet that answers slowly after hours dimmed could otherwise spend
+    /// the budget before the card loads, and the spoken alarm is the part most often dropped.
+    /// </summary>
+    public int TimeoutSeconds { get; set; } = 8;
 }

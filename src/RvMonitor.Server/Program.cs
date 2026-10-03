@@ -50,6 +50,7 @@ builder.Services.Configure<PanelOptions>(builder.Configuration.GetSection(PanelO
 // string, and the factory's default handler writes the whole URI to the journal at Information.
 builder.Services.AddHttpClient(FullyKioskClient.HttpClientName).RemoveAllLoggers();
 builder.Services.AddSingleton<FullyKioskClient>();
+builder.Services.AddSingleton<PanelWakeStore>();
 builder.Services.AddHostedService<PanelWakeService>();
 
 builder.Services.AddSingleton<CommandAuditLog>();

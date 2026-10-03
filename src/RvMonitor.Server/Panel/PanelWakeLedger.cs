@@ -23,13 +23,40 @@ public sealed class PanelWakeLedger(TimeProvider time)
     ];
 
     private readonly HashSet<string> _standing = [];
-    private readonly HashSet<string> _delivered = [];
+    private readonly Dictionary<string, DateTimeOffset> _delivered = [];
     private readonly Dictionary<string, (int Attempts, DateTimeOffset NextAt)> _retries = [];
 
     /// <summary>
     /// What is standing, which is what widens the clear threshold on the next evaluation.
     /// </summary>
     public IReadOnlySet<string> Standing => _standing;
+
+    /// <summary>What the tablet has been told about, and when, for carrying across a restart.</summary>
+    public IReadOnlyDictionary<string, DateTimeOffset> DeliveredAt => _delivered;
+
+    /// <summary>
+    /// Puts back what a previous run had already delivered, so a restart does not announce it again. A
+    /// deploy restarts this service, and a condition that stands for weeks — a starter battery whose sense
+    /// wire reads zero, say — would otherwise be spoken aloud on every one.
+    ///
+    /// Each restored key counts as standing as well as delivered. That is what lets the next evaluation
+    /// notice a condition that ended while the service was down: it is then cleared in the ordinary way,
+    /// rather than sitting in the delivered set forever and silencing the alarm when it returns.
+    ///
+    /// The caller passes only recent deliveries, and that bound is not optional. A delivery is only ever
+    /// forgotten by the clear in <see cref="DueNow"/>, which requires the condition to be knowable — so a
+    /// key whose source has since gone quiet can never be shed. In memory that ends with the process; kept
+    /// on disk it would not, and a bay-freezing delivered in January, with the Tanks sensor then failing,
+    /// would silence a real freeze in March. Re-announcing is a nuisance; silence is the thing to avoid.
+    /// </summary>
+    public void Restore(IEnumerable<KeyValuePair<string, DateTimeOffset>> delivered)
+    {
+        foreach (var (key, at) in delivered)
+        {
+            _standing.Add(key);
+            _delivered[key] = at;
+        }
+    }
 
     /// <summary>Whether this is the first attempt at an alarm, so the log says so only once.</summary>
     public bool IsFirstAttempt(PanelAlarm alarm) => !_retries.ContainsKey(alarm.Key);
@@ -61,7 +88,7 @@ public sealed class PanelWakeLedger(TimeProvider time)
         {
             _standing.Add(alarm.Key);
 
-            if (_delivered.Contains(alarm.Key))
+            if (_delivered.ContainsKey(alarm.Key))
             {
                 continue;
             }
@@ -79,7 +106,7 @@ public sealed class PanelWakeLedger(TimeProvider time)
 
     public void Delivered(PanelAlarm alarm)
     {
-        _delivered.Add(alarm.Key);
+        _delivered[alarm.Key] = time.GetUtcNow();
         _retries.Remove(alarm.Key);
     }
 

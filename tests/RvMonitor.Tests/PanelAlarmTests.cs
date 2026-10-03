@@ -136,14 +136,12 @@ public class PanelAlarmTests
     }
 
     [Fact]
-    public void A_starter_battery_alarm_wakes_the_panel_with_no_card_to_ring()
+    public void A_starter_battery_alarm_does_not_wake_the_panel()
     {
-        var alarms = PanelAlarms.Standing(State(starterAlarm: true), Options, Nothing);
-
-        var alarm = Assert.Single(alarms);
-        Assert.Equal("starter-battery", alarm.Key);
-        // Nothing on the panel is about the starter battery, so it wakes the screen as it stands.
-        Assert.Equal("", alarm.Area);
+        // It is a morning problem — nobody drives at 2 am — and on this RV the sense wire reads about 0 V,
+        // so it stands permanently and spoke itself aloud on every restart. It stays on the alert strip.
+        Assert.Empty(PanelAlarms.Standing(State(starterAlarm: true), Options, Nothing));
+        Assert.DoesNotContain("starter-battery", PanelAlarms.Knowable(State(starterAlarm: true)));
     }
 
     [Fact]

@@ -19,6 +19,7 @@ namespace RvMonitor.Server.Panel;
 public sealed class PanelWakeService(
     StateBroadcaster broadcaster,
     FullyKioskClient panel,
+    PanelWakeStore store,
     TimeProvider time,
     IOptions<PanelOptions> options,
     ILogger<PanelWakeService> logger) : BackgroundService
@@ -37,6 +38,9 @@ public sealed class PanelWakeService(
     private DateTimeOffset _refreshUntil;
     private bool _refreshed;
 
+    /// <summary>What was last written, so an unchanged set is not rewritten every five seconds.</summary>
+    private string _saved = "";
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
@@ -54,6 +58,16 @@ public sealed class PanelWakeService(
 
         logger.LogInformation("Wall panel wake-ups enabled for {Host}:{Port}", settings.Host, settings.Port);
         _refreshUntil = time.GetUtcNow() + RefreshWindow;
+
+        // What a previous run said RECENTLY, so a deploy does not say it all again. Only recently, and in
+        // both directions so a clock that jumped cannot pin an entry: a delivery honored forever could
+        // silence a real alarm — see PanelWakeLedger.Restore.
+        var restored = PanelWakeStore.Recent(
+            store.Load(),
+            time.GetUtcNow(),
+            TimeSpan.FromHours(Math.Max(0, settings.RestoreWindowHours)));
+        _ledger.Restore(restored.Select(entry => KeyValuePair.Create(entry.Key, entry.At)));
+        _saved = Key(_ledger.DeliveredAt);
 
         using var timer = new PeriodicTimer(Interval);
         while (!stoppingToken.IsCancellationRequested)
@@ -110,7 +124,22 @@ public sealed class PanelWakeService(
             var wait = _ledger.Failed(alarm);
             logger.LogWarning("The wall panel did not take {Key}; retrying in {Wait}", alarm.Key, wait);
         }
+
+        // After the sends, so a delivery is only recorded once the tablet has actually taken it, and after
+        // the clears, so an alarm that ended while nothing was watching does not linger in the file.
+        // Only marked saved once it really is, so a write that failed is tried again on the next tick
+        // rather than waiting for the set to change.
+        var current = Key(_ledger.DeliveredAt);
+        if (current != _saved
+            && store.Save(_ledger.DeliveredAt.Select(pair => new DeliveredAlarm(pair.Key, pair.Value)).ToArray()))
+        {
+            _saved = current;
+        }
     }
+
+    /// <summary>Order-independent, so the same set never looks like a change worth writing.</summary>
+    private static string Key(IReadOnlyDictionary<string, DateTimeOffset> delivered) =>
+        string.Join('|', delivered.Keys.OrderBy(key => key, StringComparer.Ordinal));
 
     /// <summary>
     /// Pulls the tablet onto this build, once, shortly after startup. A deploy restarts this process, so

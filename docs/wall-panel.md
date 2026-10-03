@@ -94,15 +94,17 @@ other supported route on this hardware, but it is a paid enterprise service and 
 | Web Content | Start URL | `http://192.168.10.190/panel` |
 | Web Content | Auto Reload on Idle / on connection error | on |
 | Device Management | Launch on Boot | on |
-| Device Management | Keep Screen On | on |
+| Device Management | Keep Screen On | **off** — see Power below |
 | Device Management | Screen Orientation | Landscape |
 | Kiosk Mode | Enable Kiosk Mode | on |
 | Kiosk Mode | Set as Home App (launcher) | on |
 | Kiosk Mode | Disable Home / Recents / status bar | on |
 | Kiosk Mode | Kiosk Exit Gesture + PIN | set a PIN you will not forget |
 | Device Owner | Lock Task Mode | on |
-| Motion Detection | Turn screen on when motion detected | on |
-| Motion Detection | Screen off after idle | 120 s |
+| Motion Detection | Enable Visual Motion Detection | **off** — see Power below |
+| Screensaver | Screensaver Timer | 120 s |
+| Screensaver | Screensaver Brightness | 20 (of 255, about 8 %) |
+| Screensaver | Screensaver Wallpaper URL | `http://192.168.10.190/panel` |
 | Remote Admin | Enable Remote Administration | on |
 | Remote Admin | Remote Admin password | set one — it is what the server authenticates with |
 
@@ -115,15 +117,46 @@ screen to return to, the Home button has nowhere to go even before lock task is 
 Device Owner only grants the *permission* to lock the tablet down. Nothing above is in force until Kiosk
 Mode and Lock Task Mode are switched on here.
 
-Motion detection is worth the battery it saves. Boondocking, a screen lit 24/7 is a load the panel does not
-need to be; waking on approach costs nothing and the panel is lit by the time someone reaches it.
+A screen lit 24/7 is a load the panel does not need to be, and on this tablet it was more than the charger
+could cover. The screensaver below fixes it — and camera motion detection, which sounds like it should help,
+turned out to be what defeated it. See Power.
+
+### Power — the tablet will not keep up without this
+
+Learned the hard way. With **Keep Screen On** enabled and **no screensaver timer**, the screen ran at full
+brightness around the clock and the tablet sat at **45 % while plugged in** — losing ground against its own
+charger. An 11" screen lit continuously draws roughly 3–5 W, which a 5 W phone charger cannot cover.
+
+Three things together fix it:
+
+- **Keep Screen On off**, and a **screensaver timer**, as in the table. Pointing the screensaver at the panel
+  URL rather than leaving it black means the dimmed screen still shows the dashboard: readable at a glance,
+  at a fraction of the power, and a touch brings it back to full brightness.
+- **Camera motion detection off.** This is the one that is easy to get wrong. Motion keeps the screen awake,
+  so in a space that is occupied for most of the day the panel never dims at all — the camera defeats the
+  screensaver exactly when you are there to notice the drain, and runs continuously at 5 fps besides. Two
+  related settings made it worse before it was switched off: **Still Faces** counted a motionless person as
+  motion, and **stop screensaver on movement** used the accelerometer, which a coach trips every time someone
+  walks through it. Leave motion detection on only if the panel is somewhere nobody sits.
+- **A 15 W charger** (9 V) and a short, thick cable. Even with the screen dimmed, a weak supply loses ground
+  every time someone uses the panel.
+
+Measured on the real tablet: with motion detection on and someone in view, it never dimmed, through a 90 and
+a 40 sensitivity. With it off, it reached the screensaver in 150 s and dropped from brightness 71 to 20.
+
+The dashboard sends `stopScreensaver` before it wakes the tablet for an alarm, because turning the screen on
+does **not** undo the screensaver's dimming: without it an alarm lights the panel at 8 % brightness, in the
+dark, at the one moment it has to be readable. The quiet refresh after a deploy deliberately does not, so a
+deploy never lights a dimmed panel.
 
 ## 4. Android settings
 
 - **Settings → Battery → More battery settings → Protect battery** — caps charging at 85 %. The tablet
   lives on the charger forever, and this is what stops the battery swelling and pushing the screen off its
   mount. Do this one even if you skip everything else on this list.
-- **Developer options → Stay awake** — a second belt alongside Fully's Keep Screen On.
+- **Developer options → Stay awake: off.** It keeps the screen on whenever the tablet is charging, which on
+  a permanently-plugged panel means always. An earlier version of this document recommended turning it on,
+  which was wrong — though it was not what drained this tablet, as it was never actually enabled.
 - Give the tablet a **static DHCP lease**. The server reaches it by address; a new lease silently ends the
   wake-ups.
 
@@ -170,7 +203,9 @@ on the way in to any of the conditions in [`PanelAlarms`](../src/RvMonitor.Serve
 turns the screen on, loads `/panel?focus=<area>` so the relevant card is ringed, and says the alarm out
 loud.
 
-What it wakes for, and nothing else:
+What it wakes for, and nothing else. The starter battery is deliberately absent: it is a morning problem —
+nobody drives at 2 am — and on this RV its sense wire reads about 0 V, so it stands permanently. It shows on
+the dashboard's alert strip instead.
 
 | Condition | Rings |
 |---|---|
@@ -179,7 +214,6 @@ What it wakes for, and nothing else:
 | Cabin 5 °F or more under its Minimum Temperature | Diesel heater |
 | Diesel heater in Fault Lockout | Diesel heater |
 | Fuel pump fail-safe latched | Aux tank |
-| Starter battery alarm | — |
 | Generator reported an error | — |
 
 Six rules keep it from being switched off in irritation:
@@ -200,6 +234,13 @@ Six rules keep it from being switched off in irritation:
 - **Only the bay's own sensor speaks for the bay.** When the Tanks sensor stops, the controller acts on the
   Outside sensor, or holds the heat on with neither. It copes by itself, so that goes on the alert strip — and
   the outside air is under freezing most winter nights, which would otherwise wake the coach every one of them.
+- **A restart does not repeat itself — for twelve hours.** Delivered alarms are kept in
+  `/var/lib/rv-monitor/panel-wake.json` (systemd's `StateDirectory`, which a deploy never touches), so a
+  deploy or reboot does not re-announce what was already said. Only deliveries from the last 12 hours
+  (`RestoreWindowHours`) are honored. That bound is the important part: a delivery is only ever forgotten
+  once its condition can be seen to have cleared, so one whose sensor then went quiet would otherwise be
+  carried from restart to restart indefinitely — and silence the same alarm months later. Re-announcing
+  once after twelve hours is the safe side of that trade.
 - **Hysteresis on the way out.** A temperature has to rise more than 2 °F above its threshold before
   the alarm re-arms, so a sensor resting on the line cannot wake the coach every time it wobbles.
 

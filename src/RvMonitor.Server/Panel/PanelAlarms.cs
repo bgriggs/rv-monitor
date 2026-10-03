@@ -18,6 +18,10 @@ public sealed record PanelAlarm(string Key, string Area, string Headline, string
 /// dashboard's alert strip: the strip is read by someone already looking at it, while this turns a screen
 /// on in a dark RV at 2 am. Anything that can wait until morning does not belong here.
 ///
+/// The starter battery is the example of what does not belong. It is a morning problem — nobody drives at
+/// 2 am — and on this RV its sense wire reads about 0 V, so the alarm stands permanently and announced
+/// itself on every restart until it was taken off this list. It still shows on the dashboard's alert strip.
+///
 /// Three rules keep it honest. A reading is only believed while its source is online, because waking
 /// someone over a number that stopped updating an hour ago sends them to act on something that is no
 /// longer true. A temperature has to recover past a margin before its alarm re-arms, so a sensor resting
@@ -27,7 +31,6 @@ public sealed record PanelAlarm(string Key, string Area, string Headline, string
 /// </summary>
 public static class PanelAlarms
 {
-    private const string StarterBattery = "starter-battery";
     private const string GeneratorError = "generator-error";
     private const string PumpFailsafe = "pump-failsafe";
     private const string HeaterLockout = "heater-lockout";
@@ -50,7 +53,6 @@ public static class PanelAlarms
 
         if (IsOnline(state, SourceKeys.Victron))
         {
-            keys.Add(StarterBattery);
             keys.Add(GeneratorError);
         }
 
@@ -104,15 +106,6 @@ public static class PanelAlarms
     {
         var knowable = Knowable(state);
         var alarms = new List<PanelAlarm>();
-
-        if (knowable.Contains(StarterBattery) && state.Battery?.StarterAlarm == true)
-        {
-            alarms.Add(new PanelAlarm(
-                StarterBattery,
-                "",
-                "Starter battery alarm is standing",
-                "Starter battery alarm. The chassis battery needs attention."));
-        }
 
         if (knowable.Contains(GeneratorError) && state.Generator?.State == "Error")
         {

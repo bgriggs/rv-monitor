@@ -24,9 +24,9 @@ public sealed class FullyKioskClient(
     public const string HttpClientName = "wall-panel";
 
     /// <summary>
-    /// Wakes the screen, puts the alarm's card in front of whoever is standing there, and says it out loud.
-    /// In that order: loading the URL first would paint it behind a dark screen, and speaking first would
-    /// talk to an empty room.
+    /// Wakes the screen, brings it out of the dimmed screensaver, puts the alarm's card in front of whoever
+    /// is standing there, and says it out loud. In that order: loading the URL first would paint it behind a
+    /// dark screen, and speaking first would talk to an empty room.
     /// </summary>
     /// <returns>
     /// True only when the tablet both woke and loaded the right screen. Speech is best effort — an alarm
@@ -38,7 +38,7 @@ public sealed class FullyKioskClient(
         var panel = options.Value;
 
         // One budget for the whole wake, not per command: what matters is that someone is looking at the
-        // right screen soon, and three separate deadlines could add up to a quarter of a minute.
+        // right screen soon, and four separate deadlines could add up to half a minute.
         var seconds = Math.Max(1, panel.TimeoutSeconds);
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         attempt.CancelAfter(TimeSpan.FromSeconds(seconds));
@@ -48,6 +48,14 @@ public sealed class FullyKioskClient(
             // The tablet is not answering; the rest would only repeat the same failure into the log.
             return false;
         }
+
+        // The screensaver dims the screen to save the tablet's battery, and turning the screen on does not
+        // undo that: measured on the real tablet, brightness stayed at 20 of 255 until this was sent. Without
+        // it an alarm lights the panel at a level meant for an empty room, next to invisible in the dark —
+        // exactly when it is read. After screenOn rather than before, so a slow tablet spends the budget on
+        // the reachability check that decides everything, not on this. Not fatal: there may be nothing to
+        // stop, and the wake still has to go out.
+        await SendAsync("stopScreensaver", null, attempt.Token, cancellationToken);
 
         var url = panel.PanelUrl;
         if (!string.IsNullOrEmpty(alarm.Area))
@@ -77,8 +85,9 @@ public sealed class FullyKioskClient(
     /// running the JavaScript bundle it loaded weeks ago: the state feed reconnects by itself and the
     /// screen looks perfectly healthy, so old code against a new server is a fault nobody would see.
     ///
-    /// Quietly is the point — it does not turn the screen on and it does not speak. Deploys happen when
-    /// they happen, and nobody should be woken at 2 am because the dashboard was updated.
+    /// Quietly is the point — it does not turn the screen on, stop the screensaver or speak. Deploys happen
+    /// when they happen, and nobody should be woken at 2 am because the dashboard was updated. Loading the
+    /// page behind a dimmed screensaver is exactly right: it is ready by the time anyone looks.
     /// </summary>
     public async Task<bool> RefreshAsync(CancellationToken cancellationToken)
     {

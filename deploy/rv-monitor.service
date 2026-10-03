@@ -16,6 +16,10 @@ Environment=ASPNETCORE_URLS=http://*:80
 # Secrets that must not live in git: the wall tablet's Remote Admin password, as Panel__Password=…
 # The leading "-" makes it optional, so the dashboard still starts on a host that has no such file.
 EnvironmentFile=-/etc/rv-monitor.env
+# /var/lib/rv-monitor, created by systemd and owned by this user. The wall panel's delivered alarms live
+# here so a deploy cannot lose them: a deploy moves the whole install folder aside, and losing the file
+# would make every standing alarm announce itself again, out loud, on each one.
+StateDirectory=rv-monitor
 # Port 80 as a normal user. The dashboard has no login, and the only secret it holds is the wall tablet's
 # Remote Admin password above, but it still has no business running as root beside a service that
 # controls the heater.
