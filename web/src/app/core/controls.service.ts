@@ -75,7 +75,7 @@ export class ControlsService {
     });
   }
 
-  /** The Wake Target time, which the Overview offers as a tap-to-edit field. */
+  /** The Wake Target time, edited from both the Overview and the wall panel's "Wake at" row. */
   editWakeTime(): void {
     const settings = this.state.state()?.dieselHeater?.settings;
     if (!settings) {
@@ -86,22 +86,24 @@ export class ControlsService {
       title: 'Set the Wake Target time',
       message:
         `The heater aims to have the Cabin at ${num(settings.wakeTarget.temperatureF, 0)} °F by this time, `
-        + `starting as late as the Heat Model allows. Mountain Time, 24-hour.`,
+        + `starting as late as the Heat Model allows. Mountain Time.`,
       cta: 'Save Wake Target',
       tone: 'ok',
       pendingLabel: 'Sending to the heater manager…',
       input: {
         label: 'Wake Target time',
         unit: '',
-        placeholder: settings.wakeTarget.time,
+        // A time control rather than free text: on the wall tablet this is Android's picker, which can
+        // reach any time (5:15, 4:45…) with a tap, where the old preset list stopped at 6:00.
+        type: 'time',
+        value: settings.wakeTarget.time,
         validate: (raw) =>
-          /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.trim())
-            ? null
-            : 'Use a 24-hour Mountain time like 07:30.',
+          /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(raw.trim()) ? null : 'Choose a time.',
       },
       run: async ({ input }) =>
         this.state.send('/api/diesel-heater/config', {
-          wakeTarget: { time: input!.trim(), temperatureF: settings.wakeTarget.temperatureF },
+          // A time control reports HH:mm, or HH:mm:ss on some browsers; the manager wants HH:mm.
+          wakeTarget: { time: input!.trim().slice(0, 5), temperatureF: settings.wakeTarget.temperatureF },
         }),
     });
   }
@@ -241,29 +243,6 @@ export class ControlsService {
       run: async ({ option }) =>
         this.state.send('/api/diesel-heater/config', {
           wakeTarget: { time: settings.wakeTarget.time, temperatureF: option?.value as number },
-        }),
-    });
-  }
-
-  /** The Wake Target time as presets, for the panel; the desktop screens keep the free-text editor. */
-  setWakeTime(): void {
-    const settings = this.state.state()?.dieselHeater?.settings;
-    if (!settings) {
-      return;
-    }
-
-    this.dialogs.open({
-      title: 'Set the Wake Target time',
-      message:
-        `The heater aims to have the Cabin at ${num(settings.wakeTarget.temperatureF, 0)} °F by this time. `
-        + `Mountain Time.`,
-      cta: 'Save Wake Target',
-      tone: 'ok',
-      pendingLabel: 'Sending to the heater manager…',
-      options: ['06:00', '06:30', '07:00', '07:30'].map((value) => ({ label: value, value })),
-      run: async ({ option }) =>
-        this.state.send('/api/diesel-heater/config', {
-          wakeTarget: { time: option?.value as string, temperatureF: settings.wakeTarget.temperatureF },
         }),
     });
   }

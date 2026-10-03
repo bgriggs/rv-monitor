@@ -28,8 +28,19 @@ export interface DialogRequest {
   pendingLabel: string;
   /** Offered first, as the generator's duration choice is. */
   options?: DialogOption[];
-  /** A single value to collect, as the Fuel Depth measurement does. */
-  input?: { label: string; unit: string; placeholder?: string; validate: (raw: string) => string | null };
+  /**
+   * A single value to collect, as the Fuel Depth measurement does. `type: 'time'` asks for the browser's
+   * own time control — on the wall tablet, Android's time picker, so any time is a tap away without
+   * summoning a keyboard. `value` pre-fills it, so the picker opens on the setting being changed.
+   */
+  input?: {
+    label: string;
+    unit: string;
+    placeholder?: string;
+    type?: 'text' | 'time';
+    value?: string;
+    validate: (raw: string) => string | null;
+  };
   run: (choice: { option?: DialogOption; input?: string }) => Promise<CommandOutcome>;
 }
 
@@ -76,7 +87,7 @@ export class DialogService {
       // A list of choices that turns out empty stays at the choosing step, where Cancel is the only way on,
       // rather than skipping to a Confirm with nothing to send.
       phase: request.options ? 'options' : 'confirm',
-      inputValue: '',
+      inputValue: request.input?.value ?? '',
       inputError: null,
       failure: null,
     });

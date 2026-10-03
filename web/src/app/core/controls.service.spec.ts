@@ -201,3 +201,51 @@ describe('ControlsService — User Control', () => {
     expect(sent[0].body).toEqual({ command: 'releaseUserControl', arguments: null });
   });
 });
+
+describe('ControlsService — Wake Target time', () => {
+  it('opens a time picker on the current setting rather than a list of presets', () => {
+    const { controls, dialogs } = setup({});
+
+    controls.editWakeTime();
+
+    const dialog = dialogs.dialog()!;
+    expect(dialog.options).toBeUndefined();
+    expect(dialog.input?.type).toBe('time');
+    // Opening on 07:30 means a small change is a small adjustment, not starting from blank.
+    expect(dialog.inputValue).toBe('07:30');
+  });
+
+  it('accepts a time earlier than the old list ever offered', async () => {
+    const { controls, dialogs, sent } = setup({});
+
+    controls.editWakeTime();
+    dialogs.setInput('05:15');
+    await dialogs.confirm();
+
+    expect(sent).toEqual([{
+      path: '/api/diesel-heater/config',
+      body: { wakeTarget: { time: '05:15', temperatureF: 67 } },
+    }]);
+  });
+
+  it('sends HH:mm even when the browser reports seconds', async () => {
+    const { controls, dialogs, sent } = setup({});
+
+    controls.editWakeTime();
+    dialogs.setInput('04:45:00');
+    await dialogs.confirm();
+
+    expect(sent[0].body).toEqual({ wakeTarget: { time: '04:45', temperatureF: 67 } });
+  });
+
+  it('refuses a cleared field instead of sending it', async () => {
+    const { controls, dialogs, sent } = setup({});
+
+    controls.editWakeTime();
+    dialogs.setInput('');
+    await dialogs.confirm();
+
+    expect(sent).toEqual([]);
+    expect(dialogs.dialog()?.inputError).toBe('Choose a time.');
+  });
+});

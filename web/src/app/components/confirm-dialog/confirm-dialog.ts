@@ -46,9 +46,9 @@ import { DialogOption, DialogService } from '../../core/dialog.service';
               <div class="input-field">
                 <input
                   id="dialog-input"
-                  type="text"
+                  [type]="d.input.type ?? 'text'"
                   class="mono"
-                  [value]="d.inputValue"
+                  [value]="d.input.value ?? ''"
                   [placeholder]="d.input.placeholder ?? ''"
                   (input)="setInput($event)"
                   (keydown.enter)="confirm()"
@@ -199,8 +199,11 @@ import { DialogOption, DialogService } from '../../core/dialog.service';
       gap: 9px;
     }
 
+    /* 48 px like every other target on the wall panel: for the Wake Target this is what you tap to open
+       the time picker. */
     .input-field input {
       flex: 1;
+      min-height: 48px;
       padding: 10px 11px;
       border-radius: 9px;
       border: 1px solid var(--line);

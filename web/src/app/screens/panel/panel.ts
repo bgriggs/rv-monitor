@@ -1030,7 +1030,7 @@ export class PanelScreen {
         this.controls.setTankOverride();
         break;
       case 'wakeTime':
-        this.controls.setWakeTime();
+        this.controls.editWakeTime();
         break;
       case 'wakeTemp':
         this.controls.setWakeTemperature();
