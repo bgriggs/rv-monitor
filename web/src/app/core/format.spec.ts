@@ -52,6 +52,9 @@ describe('format', () => {
     expect(relative('2026-09-16T11:56:00Z', now)).toBe('4 min ago');
     expect(relative('2026-09-16T09:50:00Z', now)).toBe('2 h 10 m ago');
     expect(relative('2026-09-16T12:12:00Z', now)).toBe('in 12 min');
+    expect(relative('2026-09-15T12:00:00Z', now)).toBe('1 d ago');
+    expect(relative('2026-09-13T08:30:00Z', now)).toBe('3 d 3 h ago');
+    expect(relative('2026-09-18T14:00:00Z', now)).toBe('in 2 d 2 h');
     expect(relative(null, now)).toBe(EMPTY);
   });
 

@@ -95,7 +95,7 @@ export function atDateTime(iso: string | null | undefined): string {
 }
 
 /**
- * Relative wording for anything recent or imminent: "just now", "4 min ago", "in 38 min", "2 h 10 m ago".
+ * Relative wording for anything recent or imminent: "just now", "4 min ago", "in 38 min", "2 h 10 m ago", "3 d 4 h ago".
  * Takes the current time so a 1 Hz signal can drive it.
  */
 export function relative(iso: string | null | undefined, now: number): string {
@@ -119,8 +119,15 @@ export function relative(iso: string | null | undefined, now: number): string {
     return past ? `${mins} min ago` : `in ${mins} min`;
   }
   const hours = Math.floor(mins / 60);
-  const rest = mins % 60;
-  const text = rest ? `${hours} h ${rest} m` : `${hours} h`;
+  let text: string;
+  if (hours < 24) {
+    const rest = mins % 60;
+    text = rest ? `${hours} h ${rest} m` : `${hours} h`;
+  } else {
+    const days = Math.floor(hours / 24);
+    const rest = hours % 24;
+    text = rest ? `${days} d ${rest} h` : `${days} d`;
+  }
   return past ? `${text} ago` : `in ${text}`;
 }
 
