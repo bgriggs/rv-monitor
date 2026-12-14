@@ -103,8 +103,10 @@ other supported route on this hardware, but it is a paid enterprise service and 
 | Device Owner | Lock Task Mode | on |
 | Motion Detection | Enable Visual Motion Detection | **off** — see Power below |
 | Screensaver | Screensaver Timer | 120 s |
-| Screensaver | Screensaver Brightness | 20 (of 255, about 8 %) |
+| Screensaver | Screensaver Brightness | 5 (of 255, about 2 %) |
 | Screensaver | Screensaver Wallpaper URL | `http://192.168.10.190/panel` |
+| Power Settings | Screen Off Timer | 1800 s (30 min) |
+| Power Settings | Prevent from Sleep while Screen Off | on |
 | Remote Admin | Enable Remote Administration | on |
 | Remote Admin | Remote Admin password | set one — it is what the server authenticates with |
 
@@ -143,9 +145,19 @@ Three things together fix it:
 
 Measured on the real tablet: with motion detection on and someone in view, it never dimmed, through a 90 and
 a 40 sensitivity. With it off, it reached the screensaver in 150 s and dropped from brightness 71 to 20.
+That was still too bright at night, so it is now 5. The scale is 0–255, not a percentage: 20 was already
+about 8 %. To try a new level over Remote Admin, `setStringSetting` it, then `stopScreensaver` followed by
+`startScreensaver`. Calling `startScreensaver` while the screensaver is already running puts the brightness
+back to the normal level instead of applying the new one.
+
+Even dimmed, the charger in use only held the battery level and never charged it back. So after 30 minutes
+without a touch, the screen now turns off completely. With the screen off a touch may not wake it; press the
+power button to wake it. Alarms still wake it — `screenOn` works from a screen that is off (tested on the
+real tablet). **Prevent from Sleep while Screen Off** keeps Wi-Fi and the Remote Admin server answering
+while the screen is off; without it the tablet could sleep and the server's wake call would never arrive.
 
 The dashboard sends `stopScreensaver` before it wakes the tablet for an alarm, because turning the screen on
-does **not** undo the screensaver's dimming: without it an alarm lights the panel at 8 % brightness, in the
+does **not** undo the screensaver's dimming: without it an alarm lights the panel at 2 % brightness, in the
 dark, at the one moment it has to be readable. The quiet refresh after a deploy deliberately does not, so a
 deploy never lights a dimmed panel.
 
