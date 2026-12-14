@@ -11,7 +11,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { PowerFlow } from '../../components/power-flow/power-flow';
 import { ControlsService } from '../../core/controls.service';
-import { EMPTY, atTime, barWidth, hm, num, relative, temp, watts } from '../../core/format';
+import { EMPTY, atDateTime, atTime, barWidth, hm, num, relative, temp, watts } from '../../core/format';
 import { SOURCE, tankNotReading } from '../../core/models';
 import { StateService } from '../../core/state.service';
 
@@ -844,7 +844,7 @@ export class OverviewScreen {
     autoStartSoc: number | null,
   ): string {
     if (state === 'Stopped') {
-      const last = lastStartAt ? `Last started ${atTime(lastStartAt)}.` : 'Not started recently.';
+      const last = lastStartAt ? `Last started ${atDateTime(lastStartAt)}.` : 'Not started recently.';
       return autoStartSoc === null ? last : `${last} Auto-start armed at ${num(autoStartSoc, 0)} % SOC.`;
     }
     if (state === 'Error') {
