@@ -337,6 +337,29 @@ import { StateService } from '../../core/state.service';
     .aside p {
       margin: 8px 0 0;
     }
+
+    /* On an actual phone, drop the 390 x 844 mockup and let the tiles use the whole screen. */
+    @media (max-width: 720px) {
+      .frame {
+        width: 100%;
+        height: auto;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        overflow: visible;
+      }
+
+      .status-bar,
+      .aside {
+        display: none;
+      }
+
+      .scroll {
+        overflow: visible;
+        padding: 0;
+      }
+    }
   `,
 })
 export class PhoneScreen {

@@ -4,6 +4,15 @@
 } @else {
   <div class="shell">
     <header class="header">
+      <button
+        type="button"
+        class="menu-toggle"
+        aria-controls="app-nav"
+        [attr.aria-expanded]="navOpen()"
+        (click)="toggleNav()"
+      >
+        {{ navOpen() ? 'Close' : 'Menu' }}
+      </button>
       <div class="wordmark">
         <span class="name">Boondock</span>
         <span class="sub">RV systems</span>
@@ -28,7 +37,10 @@
     }
 
     <div class="body">
-      <nav class="nav">
+      @if (navOpen()) {
+        <div class="nav-scrim" (click)="closeNav()"></div>
+      }
+      <nav id="app-nav" class="nav" [class.open]="navOpen()">
         @for (item of nav; track item.id) {
           <a
             class="nav-item"
@@ -36,6 +48,7 @@
             routerLinkActive="active"
             [routerLinkActiveOptions]="{ exact: item.path === '/' }"
             [target]="item.newTab ? '_blank' : '_self'"
+            (click)="closeNav()"
           >
             <span class="nav-dot" [class]="dots()[item.id] ? 'tone-' + dots()[item.id] : 'tone-none'"></span>
             <span class="nav-label">{{ item.label }}</span>

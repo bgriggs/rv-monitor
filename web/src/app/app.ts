@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { ConfirmDialog } from './components/confirm-dialog/confirm-dialog';
@@ -21,6 +21,7 @@ interface NavItem {
   templateUrl: './app.html',
   styleUrl: './app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'closeNav()' },
 })
 export class App {
   private readonly state = inject(StateService);
@@ -29,6 +30,19 @@ export class App {
 
   protected readonly theme = this.themes.theme;
   protected readonly connected = this.state.connected;
+
+  /** Whether the nav drawer is open. Only matters on a phone, where the nav hides behind the Menu button. */
+  protected readonly navOpen = signal(false);
+
+  constructor() {
+    // Picking a screen closes the drawer, so the phone shows what was chosen.
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.navOpen.set(false));
+  }
 
   protected readonly nav: NavItem[] = [
     { id: 'overview', path: '/', label: 'Overview' },
@@ -84,6 +98,14 @@ export class App {
   });
 
   protected readonly dots = computed(() => navDots(this.alerts()));
+
+  protected toggleNav(): void {
+    this.navOpen.update((open) => !open);
+  }
+
+  protected closeNav(): void {
+    this.navOpen.set(false);
+  }
 
   protected toggleTheme(): void {
     this.themes.toggle();

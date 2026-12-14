@@ -150,3 +150,69 @@
   overflow: auto;
   padding: 16px;
 }
+
+.menu-toggle {
+  display: none;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.nav-scrim {
+  display: none;
+}
+
+/* On a phone the nav is a drawer behind the Menu button, so the screen gets the full width. */
+@media (max-width: 720px) {
+  .header {
+    gap: 12px;
+    padding: 0 12px;
+  }
+
+  .wordmark .sub {
+    display: none;
+  }
+
+  .menu-toggle {
+    display: block;
+  }
+
+  .alert-strip {
+    padding: 8px 12px;
+  }
+
+  .body {
+    position: relative;
+  }
+
+  .nav {
+    display: none;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    width: min(240px, 80vw);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  }
+
+  .nav.open {
+    display: flex;
+  }
+
+  .nav-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background: rgb(0 0 0 / 0.4);
+  }
+
+  .main {
+    padding: 12px;
+  }
+}
+
