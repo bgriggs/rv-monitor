@@ -1,7 +1,7 @@
 namespace RvMonitor.Server.Model;
 
 /// <summary>
-/// Everything the dashboard shows, composed from the five sources. Every section is nullable and every
+/// Everything the dashboard shows, composed from the sources. Every section is nullable and every
 /// figure inside it may be null: a source that has said nothing yet must render as an empty state, never
 /// as a zero. Records give us value equality, which is how the store decides whether a push is warranted.
 /// </summary>

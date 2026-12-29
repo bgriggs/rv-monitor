@@ -24,7 +24,7 @@ public class SourceStatusTrackerTests
         var health = tracker.Snapshot();
 
         Assert.All(health.Values, h => Assert.Equal(SourceHealth.Offline, h.Status));
-        Assert.Equal(5, health.Count);
+        Assert.Equal(6, health.Count);
     }
 
     [Fact]

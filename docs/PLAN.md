@@ -135,7 +135,7 @@ The host is **`rv-server`**, `192.168.10.190`. Checked over SSH on 2026-09-16:
 What that means for rv-monitor:
 - It shares the box with the diesel-heater manager. That service is the only thing allowed to command the heater, so rv-monitor talks to it only over MQTT and never touches the Tuya controller. There's plenty of headroom: the heater service uses about 94 MB of 7.2 GiB.
 - `DieselHeaterSource` connects to `127.0.0.1:1883`. The other three sources are remote.
-- Serve the UI on **port 80**. The service runs as `bg`, so the unit needs `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
+- Serve the UI on **port 80**. The service runs as `bg`, so the unit needs `AmbientCapabilities=CAP_NET_BIND_SERVICE`. It also has `CAP_NET_RAW`, to ping the Emporia energy monitor.
 - The server clock is UTC. The UI renders times in **Mountain Time**, not the browser's zone: the manager's Wake Target and Override Limit are Mountain wherever the RV is, and the design uses Mountain throughout, so mixing zones would mislead.
 
 **Also reserve DHCP leases** for `.50`, `.190`, `.240` and `.241`. The ESP32 has no static IP option.
@@ -253,6 +253,7 @@ General rules:
 | tank-controller | `now - status.asOf > 150 s` | `availability == offline` or connection down |
 | fuel pump | no status for 15 s | connection down, or no status for 60 s |
 | diesel heater | `now - status.asOf > 150 s` | `availability == offline` or connection down |
+| Emporia energy monitor | — | no answer to a ping for 3 min |
 | Each Ruuvi sensor | `Connected == 0`, or no update for 10 min | — |
 
 Three further diesel heater conditions are shown but aren't source health: `heater.reachable == false` (the manager can't reach the heater's WiFi controller, so every heater field is a last reading and must look like one), `clockSynchronized == false` (Warm-ups and Holds are waiting for the clock; the Minimum Temperature is still protected), and `cabin.source` of `panel` or `unavailable` (the Cabin Ruuvi has dropped out). When the manager itself is stale or offline, **nothing is controlling the heater and there is no fallback** — say so, and disable every heater control; the owner takes over in the heater's own phone app.

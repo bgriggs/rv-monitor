@@ -81,7 +81,7 @@ export class App {
   );
 
   protected readonly alerts = computed<Alert[]>(() => {
-    // With our own feed down we cannot speak for any source, so one honest alert replaces five guesses.
+    // With our own feed down we cannot speak for any source, so one honest alert replaces a row of guesses.
     if (!this.state.connected()) {
       return [
         {

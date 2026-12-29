@@ -63,7 +63,8 @@ export function deriveAlerts(
 
   for (const source of Object.values(state.sources)) {
     const status = statusOf(source.key);
-    if (status === 'online') {
+    // The energy monitor has a warning of its own further down.
+    if (status === 'online' || source.key === SOURCE.energyMonitor) {
       continue;
     }
     push(
@@ -139,6 +140,22 @@ export function deriveAlerts(
     if (heater.heater && !heater.heater.reachable) {
       push('heater-unreachable', 'Heater unreachable', 'showing last readings', 'warn', 'heater');
     }
+  }
+
+  // The energy monitor drops off the network and stays off until someone cycles its power, so this says what to
+  // do about it. It protects nothing and no figure here comes from it, so unlike the other sources it is a
+  // warning, and it comes after the ones about freezing and the heater.
+  const energy = state.sources[SOURCE.energyMonitor];
+  if (energy && statusOf(SOURCE.energyMonitor) !== 'online') {
+    push(
+      'energy-offline',
+      'Emporia offline',
+      energy.lastMessageAt
+        ? `may need a power cycle — last heard ${relative(energy.lastMessageAt, now)}`
+        : 'may need a power cycle — no answer yet',
+      'warn',
+      'health',
+    );
   }
 
   // Last of the warnings: a strip too short for everything — the wall panel shows three — should drop a

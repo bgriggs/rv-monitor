@@ -350,4 +350,5 @@ export const SOURCE = {
   tankHeat: 'tank',
   fuelPump: 'fuel',
   dieselHeater: 'heater',
+  energyMonitor: 'energy',
 } as const;

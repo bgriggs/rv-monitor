@@ -13,6 +13,7 @@ function state(overrides: Partial<RvState> = {}): RvState {
       tank: { key: 'tank', name: 'Tank heater controller', detail: '', status: 'online', lastMessageAt: null },
       fuel: { key: 'fuel', name: 'Fuel pump controller', detail: '', status: 'online', lastMessageAt: null },
       heater: { key: 'heater', name: 'Diesel heater manager', detail: '', status: 'online', lastMessageAt: null },
+      energy: { key: 'energy', name: 'Emporia energy monitor', detail: '', status: 'online', lastMessageAt: null },
     },
     battery: null,
     dcSystem: null,
@@ -79,6 +80,43 @@ describe('deriveAlerts', () => {
     expect(alerts.map((a) => a.key)).toEqual(['source-circ', 'source-tank']);
     expect(alerts.every((a) => a.tone === 'stale')).toBe(true);
     expect(alerts[0].detail).toContain('offline');
+  });
+
+  it('says the energy monitor may need its power cycled when it drops off the network', () => {
+    const base = state();
+    const sources = { ...base.sources, energy: { ...base.sources['energy'], lastMessageAt: '2026-09-16T11:50:00Z' } };
+    const statusOf = (key: string): SourceStatus => (key === 'energy' ? 'offline' : 'online');
+    const alerts = deriveAlerts({ ...base, sources }, statusOf, NOW);
+
+    expect(alerts).toEqual([
+      {
+        key: 'energy-offline',
+        label: 'Emporia offline',
+        detail: 'may need a power cycle — last heard 10 min ago',
+        tone: 'warn',
+        area: 'health',
+      },
+    ]);
+  });
+
+  it('puts the energy monitor after freeze warnings and before sensor batteries', () => {
+    const statusOf = (key: string): SourceStatus => (key === 'energy' ? 'offline' : 'online');
+    const alerts = deriveAlerts(
+      state({
+        circulate: {
+          tempF: 30, tempReadAt: null, sensorName: null, activeStage: null, valveOpen: false,
+          lastCirculationAt: null, lastCirculationDurationSecs: null, nextCirculationAt: null,
+          lastError: 'valve did not open', lastErrorAt: null, startedAt: null, stages: [],
+        },
+        temperatures: [
+          { id: 't/1', name: 'Ruuvi 0164', tempF: null, humidity: null, pressureHpa: null, sensorBatteryV: null, lowBattery: false, reporting: false, lastReadingAt: null },
+        ],
+      }),
+      statusOf,
+      NOW,
+    );
+
+    expect(alerts.map((a) => a.key)).toEqual(['circ-error', 'energy-offline', 'sensor-t/1']);
   });
 
   it('separates a sensor that stopped reporting from one with a low battery', () => {

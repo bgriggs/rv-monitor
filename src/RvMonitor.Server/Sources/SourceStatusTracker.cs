@@ -35,6 +35,9 @@ public sealed class SourceStatusTracker(TimeProvider time)
         // rather than offline; a full minute of silence means it is gone.
         [SourceKeys.FuelPump] = new(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(60), ExpectsTimestamps: false),
         [SourceKeys.DieselHeater] = new(TimeSpan.FromSeconds(150), null, ExpectsTimestamps: true),
+        // Only ever pinged, so there is no reading to go stale: it is either answering or gone. Three minutes
+        // is a dozen pings, which a busy Wi-Fi does not lose in a row.
+        [SourceKeys.EnergyMonitor] = new(TimeSpan.FromMinutes(3), TimeSpan.FromMinutes(3), ExpectsTimestamps: false),
     };
 
     private static readonly Window DefaultWindow = new(TimeSpan.FromSeconds(150), null, ExpectsTimestamps: false);

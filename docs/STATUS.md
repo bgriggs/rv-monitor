@@ -1,6 +1,7 @@
 # Status — overnight build, 2026-09-16
 
-The dashboard is deployed and live at **http://rv-server/**, reading all five systems.
+The dashboard is deployed and live at **http://rv-server/**, reading all five systems. It also pings the Emporia
+energy monitor and raises an alert when that drops off the network.
 
 ## What works
 

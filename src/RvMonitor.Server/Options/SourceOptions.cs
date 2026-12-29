@@ -10,11 +10,23 @@ public sealed class SourcesOptions
     public TankHeatOptions TankHeat { get; set; } = new();
     public FuelPumpOptions FuelPump { get; set; } = new();
     public MqttEndpointOptions DieselHeater { get; set; } = new() { Host = "127.0.0.1", TopicPrefix = "rv/diesel-heater" };
+    public EnergyMonitorOptions EnergyMonitor { get; set; } = new();
 
     /// <summary>Replays the captured Cerbo snapshot instead of connecting, so the UI can be built off-LAN.</summary>
     public bool Mock { get; set; }
 
     public string MockTopicsPath { get; set; } = "docs/reference/cerbo-topics-2026-09-13.json";
+}
+
+/// <summary>The Emporia energy monitor, which offers nothing on the LAN but an answer to a ping.</summary>
+public sealed class EnergyMonitorOptions
+{
+    public string Host { get; set; } = "192.168.13.79";
+
+    /// <summary>Seconds between pings. How long silence takes to count as offline is the tracker's business.</summary>
+    public int PingSeconds { get; set; } = 15;
+
+    public int TimeoutSeconds { get; set; } = 3;
 }
 
 public class MqttEndpointOptions

@@ -7,6 +7,7 @@ using RvMonitor.Server.Panel;
 using RvMonitor.Server.Sources;
 using RvMonitor.Server.Sources.Controllers;
 using RvMonitor.Server.Sources.DieselHeater;
+using RvMonitor.Server.Sources.EnergyMonitor;
 using RvMonitor.Server.Sources.Victron;
 using RvMonitor.Server.State;
 
@@ -42,6 +43,7 @@ else
     builder.Services.AddHostedService(sp => sp.GetRequiredService<TankHeatSource>());
     builder.Services.AddHostedService(sp => sp.GetRequiredService<FuelPumpSource>());
     builder.Services.AddHostedService(sp => sp.GetRequiredService<DieselHeaterSource>());
+    builder.Services.AddHostedService<EnergyMonitorSource>();
 }
 
 // The wall tablet. It self-disables when it has not been configured, so it is registered either way.

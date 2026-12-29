@@ -11,6 +11,7 @@ Compiled 2026-09-13 from the source repos plus a live, read-only probe of each d
 | Tank heaters | `C:\code\tank-controller` | `tank-controller` → `192.168.10.241` | Raspberry Pi 4, .NET 10, relay on GPIO26 | Local Mosquitto 1883, HTTP 80 | none |
 | Diesel heater fuel pump | `C:\code\heater-pump-controller` | `heater-controller` → `192.168.10.240` (DHCP) | ESP32, Arduino | Built-in PicoMQTT **broker** 1883 (3.1.1 only), HTTP 80, mDNS | none |
 | Diesel heater manager | `C:\code\hln-diesel-controller` | `rv-server` → `192.168.10.190` (Ubuntu 26.04 x86-64) | .NET 10 systemd service; drives the HLN heater's Tuya WiFi controller `192.168.10.35` over the LAN | Local Mosquitto 1883 (MQTT 5 client) | none |
+| Emporia energy monitor | — | `192.168.13.79`, a different subnet | Emporia Vue, stock firmware | None on the LAN: it reports only to Emporia's cloud. It answers ping, so the dashboard checks that every 15 s and calls it offline after 3 min of silence | — |
 
 None of the brokers has a WebSocket listener except the Cerbo's, and no HTTP endpoint sends CORS headers. **A browser cannot talk to these devices directly, so a backend is required.**
 

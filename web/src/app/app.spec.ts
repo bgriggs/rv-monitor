@@ -106,7 +106,7 @@ describe('App shell', () => {
     ]);
 
     const pills = fixture.nativeElement.querySelectorAll('.alert-strip .pill');
-    // With the feed down we cannot speak for any source, so five guesses become one statement.
+    // With the feed down we cannot speak for any source, so a row of guesses become one statement.
     expect(pills).toHaveLength(1);
     expect(pills[0].textContent).toContain('Dashboard feed lost');
   });
