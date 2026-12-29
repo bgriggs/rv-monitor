@@ -52,7 +52,7 @@ public sealed record CirculateConfigDto(
     int? TempCheckFrequencySecs);
 
 /// <param name="TemperatureSource">
-/// "tanks", "outside" (the fallback sensor) or null (neither is reading). Kept raw because its absence and its
+/// "outside", "tanks" (the fallback sensor) or null (neither is reading). Kept raw because its absence and its
 /// null mean opposite things: a controller from before the fallback leaves the key out and is reading the Tanks
 /// sensor as it always has, while an explicit null is one with no reading from either sensor, holding the heat on.
 /// </param>

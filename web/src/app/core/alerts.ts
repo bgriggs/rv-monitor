@@ -96,13 +96,14 @@ export function deriveAlerts(
     );
   }
 
-  // A dead tank sensor is handled by the controller itself — the Outside sensor stands in, and with neither it
-  // holds the heat on — so it belongs here rather than waking anyone. Only a live source's account counts: a
+  // The controller acts on the Outside sensor by design, so that is no news. When it stops the controller copes
+  // by itself — the Tanks sensor stands in, and with neither it holds the heat on — so it belongs here rather than
+  // waking anyone. Only a live source's account counts: a
   // stale one already has its own pill, and its last word on its sensor may be long out of date.
   const tank = state.tankHeat;
   if (tank && statusOf(SOURCE.tankHeat) === 'online') {
-    if (tank.temperatureSource === 'outside') {
-      push('tank-sensor', 'Tank sensor not reading', 'using the Outside temperature', 'warn', 'freeze');
+    if (tank.temperatureSource === 'tanks') {
+      push('tank-sensor', 'Outside sensor not reading', 'tank heaters using the Tanks temperature', 'warn', 'freeze');
     } else if (tankNotReading(tank)) {
       // Normally the controller holds the heat on with no reading. A reading the server judged stuck is the
       // exception — the controller may still be acting on it — so this says what the relay is actually doing.

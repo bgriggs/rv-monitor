@@ -173,6 +173,12 @@ userControl: { on: boolean; heatLevel: number | null; startedAt: string; endsAt:
 
 ## 3. Tank temperature fallback — `tank-controller` and rv-monitor
 
+> **Changed 2026-12-16: the two sensors swapped roles.** The controller now acts on **Outside** (34), with
+> **Tanks** (33) as the fallback, set by `SensorVRMInstance` and `FallbackSensorVRMInstance`. So `"outside"` is
+> the normal state and raises nothing. `"tanks"` warns "Outside sensor not reading — tank heaters using the Tanks
+> temperature", and the wall panel marks that reading "backup". `null` is unchanged. The rest of this section is
+> the original agreement, with the sensors the other way round.
+
 Added after the integration review. When the tank sensor stops reading, the controller used to act on its last
 value forever — and the thresholds do nothing without a reading, so a sensor dying above the on-threshold left
 the tanks unheated, unseen, for as long as it was dead. The owner chose a fallback over running the heaters

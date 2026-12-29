@@ -676,12 +676,13 @@ export class OverviewScreen {
           ? 'warn'
           : 'calm',
       // During an override the thresholds are suspended, so quoting them would make a cold tank look like a fault.
-      // Whether the tanks are being read comes from the source the controller names, never from a missing tempF.
+      // Which sensor is being read comes from the source the controller names, never from a missing tempF: the
+      // Outside sensor by design, with the Tanks sensor standing in when that stops.
       tankDetail: tankNotReading(tank)
         ? `No current temperature from either sensor — heaters ${tank?.relayOn ? 'held on' : 'off'}`
         : tank?.tempF === null || tank?.tempF === undefined
           ? 'No temperature reported'
-          : `${tank.temperatureSource === 'outside' ? 'Tank sensor out, Outside' : (tank.sensorName ?? 'Sensor')} ${temp(tank.tempF)}°F · ${
+          : `${tank.temperatureSource === 'tanks' ? 'Outside sensor out, Tanks' : 'Outside'} ${temp(tank.tempF)}°F · ${
               tank.override
                 ? `held ${tank.override.mode} until ${atTime(tank.override.endsAt)}`
                 : `on at or below ${num(tank.onBelowF, 0)}°F`

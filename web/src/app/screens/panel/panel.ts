@@ -111,20 +111,21 @@ import { StateService } from '../../core/state.service';
             <span class="badge tone-fg" [class]="'tone-' + freeze().tone">{{ freeze().status }}</span>
           </div>
           <div class="pair">
-            <!-- Dashed, like any reading that is standing in for the real one: here the Outside sensor's. -->
-            <div class="cell" [class.estimated]="freeze().bayProxy">
+            <!-- The reading the tank heaters act on: the Outside sensor's, or dashed, like any reading standing in
+                 for the real one, the Tanks sensor's. -->
+            <div class="cell" [class.estimated]="freeze().tankStandIn">
               <span class="cell-label">
-                Bay
-                @if (freeze().bayNote) {
-                  <span class="cell-note tone-fg" [class]="'tone-' + freeze().bayNoteTone">{{ freeze().bayNote }}</span>
+                {{ freeze().tankLabel }}
+                @if (freeze().tankNote) {
+                  <span class="cell-note tone-fg" [class]="'tone-' + freeze().tankNoteTone">{{ freeze().tankNote }}</span>
                 }
               </span>
               <span
                 class="mono cell-value"
-                [class]="'tone-' + freeze().bayTone"
-                [class.tone-fg]="freeze().bayTone !== 'calm'"
+                [class]="'tone-' + freeze().tankTone"
+                [class.tone-fg]="freeze().tankTone !== 'calm'"
               >
-                {{ freeze().bay }}°
+                {{ freeze().tankTemp }}°
               </span>
             </div>
             <div class="cell">
@@ -844,10 +845,11 @@ export class PanelScreen {
     // have ended, and a warning about nothing is how warnings stop being read.
     const held = tank?.override ?? null;
     const heldLive = tankStale ? null : held;
-    // Which sensor the controller is acting on. This, never a missing tempF, is what says the tanks are not
-    // being read: with neither sensor the controller holds the heat on, and the projection has already dropped
-    // the last value it still publishes, so the Bay reads "—" rather than a number that stopped.
-    const outside = !!tank && tank.temperatureSource === 'outside';
+    // Which sensor the controller is acting on: Outside by design, with Tanks standing in when that stops. This,
+    // never a missing tempF, is what says there is no reading: with neither sensor the controller holds the heat
+    // on, and the projection has already dropped the last value it still publishes, so the cell reads "—" rather
+    // than a number that stopped.
+    const standIn = tank?.temperatureSource === 'tanks';
     const noReading = tankNotReading(tank);
 
     return {
@@ -868,11 +870,13 @@ export class PanelScreen {
             ? 'ok'
             : 'calm',
       heldOff: heldLive?.mode === 'off',
-      bay: temp(tank?.tempF),
-      bayTone: tankStale ? 'stale' : noReading || (tank?.tempF ?? 99) <= 34 ? 'warn' : 'calm',
-      bayProxy: outside,
-      bayNote: outside ? 'outside' : noReading ? 'not reading' : '',
-      bayNoteTone: tankStale ? 'stale' : 'warn',
+      // With no reading neither sensor is named: both have stopped, or nothing has been reported yet.
+      tankLabel: standIn ? 'Tanks' : tank?.temperatureSource === 'outside' ? 'Outside' : 'Temp',
+      tankTemp: temp(tank?.tempF),
+      tankTone: tankStale ? 'stale' : noReading || (tank?.tempF ?? 99) <= 34 ? 'warn' : 'calm',
+      tankStandIn: standIn,
+      tankNote: standIn ? 'backup' : noReading ? 'not reading' : '',
+      tankNoteTone: tankStale ? 'stale' : 'warn',
       line: temp(circ?.tempF),
       lineTone: circStale ? 'stale' : (circ?.tempF ?? 99) <= 34 ? 'warn' : 'calm',
       relay: tank?.relayOn === null || tank?.relayOn === undefined ? EMPTY : heating ? 'on' : 'off',

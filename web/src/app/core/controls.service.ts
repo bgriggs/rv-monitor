@@ -299,17 +299,19 @@ export class ControlsService {
     // happen.
     const atFloor = tank?.tempF !== null && tank?.tempF !== undefined && tank.tempF <= TANK_FREEZE_FLOOR_F;
     const unread = tankNotReading(tank);
+    // The floor is checked against the reading in force, so name that sensor rather than claim to know the tanks.
+    const sensor = tank?.temperatureSource === 'tanks' ? 'Tanks sensor' : 'Outside sensor';
     if (!atFloor && !unread) {
       options.push({
         label: 'Hold them off',
-        note: `unless the tanks reach ${TANK_FREEZE_FLOOR_F} °F`,
+        note: `unless the ${sensor} reaches ${TANK_FREEZE_FLOOR_F} °F`,
         then: {
           message: 'Hold the tank heaters off for how long?',
           options: this.durations(
             (until) => ({
               message:
-                `The tank heaters stay off until about ${until}, whatever the thresholds say. If the tanks fall `
-                + `to ${TANK_FREEZE_FLOOR_F} °F the override ends there and the thresholds take over again.`,
+                `The tank heaters stay off until about ${until}, whatever the thresholds say. If the ${sensor} `
+                + `falls to ${TANK_FREEZE_FLOOR_F} °F the override ends there and the thresholds take over again.`,
               cta: 'Hold heaters off',
               tone: 'alarm',
               pendingLabel: 'Holding the tank heaters off…',
@@ -327,9 +329,9 @@ export class ControlsService {
           ? `Held ${held.mode} until ${atTime(held.endsAt)}. Choose again to change it, or hand them back to the thresholds.`
           : 'Hold the tank heaters on or off for a while, whatever the thresholds say. Every override ends by itself.',
         unread
-          ? 'With no tank temperature to check the freeze floor by, they cannot be held off.'
+          ? 'With no current temperature to check the freeze floor by, they cannot be held off.'
           : atFloor
-            ? `The tanks are at ${num(tank?.tempF, 1)} °F, at or below the ${TANK_FREEZE_FLOOR_F} °F freeze floor, so they cannot be held off.`
+            ? `The ${sensor} reads ${num(tank?.tempF, 1)} °F, at or below the ${TANK_FREEZE_FLOOR_F} °F freeze floor, so they cannot be held off.`
             : '',
       ].filter(Boolean).join(' '),
       cta: 'Confirm',

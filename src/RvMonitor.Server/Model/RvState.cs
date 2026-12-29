@@ -138,9 +138,9 @@ public sealed record CirculateStage(string Name, int ThresholdF, int EveryMins, 
 
 /// <param name="TempF">The reading the controller is acting on, or null with none — never a stale last value.</param>
 /// <param name="TemperatureSource">
-/// "tanks", "outside" when the Tanks sensor has stopped and the controller is acting on the Outside sensor
-/// instead, or null when neither reads and it is holding the heaters on. Whether the tanks are being read is
-/// decided from this, never from <see cref="TempF"/>.
+/// "outside" normally, since the thresholds act on the Outside sensor; "tanks" when that has stopped and the Tanks
+/// sensor is standing in; or null when neither reads and the controller is holding the heaters on. Whether there is
+/// a reading is decided from this, never from <see cref="TempF"/>.
 /// </param>
 public sealed record TankHeatState(
     double? TempF,
@@ -158,7 +158,7 @@ public sealed record TankHeatState(
 
 /// <summary>
 /// The relay held <see cref="Mode"/> ("on" or "off") until <see cref="EndsAt"/>, whatever the thresholds say.
-/// An "off" override still ends by itself if the tanks reach the controller's 33 °F freeze floor.
+/// An "off" override still ends by itself if the reading in force falls to the controller's 33 °F freeze floor.
 /// </summary>
 public sealed record TankHeatOverride(string Mode, DateTimeOffset StartedAt, DateTimeOffset EndsAt);
 

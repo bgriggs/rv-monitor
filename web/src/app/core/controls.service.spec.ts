@@ -10,7 +10,7 @@ import { StateService } from './state.service';
 const NOW = Date.parse('2026-09-21T09:10:00Z');
 
 const TANK: TankHeatState = {
-  tempF: 38.2, temperatureSource: 'tanks', temperatureReadAt: null, sensorName: 'Tanks', relayOn: false,
+  tempF: 38.2, temperatureSource: 'outside', temperatureReadAt: null, sensorName: 'Outside', relayOn: false,
   relayChangedAt: null, onHours30d: null, onPercent30d: null,
   onBelowF: 34, offAboveF: 34.5, override: null, recentEvents: [],
 };
@@ -95,7 +95,7 @@ describe('ControlsService — tank heater override at the freeze floor', () => {
     controls.setTankOverride();
 
     expect(labels()).toEqual(['Hold them on']);
-    expect(dialogs.dialog()?.message).toContain('32.8 °F');
+    expect(dialogs.dialog()?.message).toContain('The Outside sensor reads 32.8 °F');
   });
 });
 
@@ -107,7 +107,7 @@ describe('ControlsService — tank heater override with no reading', () => {
     controls.setTankOverride();
 
     expect(labels()).toEqual(['Hold them on']);
-    expect(dialogs.dialog()?.message).toContain('no tank temperature');
+    expect(dialogs.dialog()?.message).toContain('no current temperature');
   });
 });
 

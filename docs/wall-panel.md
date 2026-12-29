@@ -243,9 +243,10 @@ Six rules keep it from being switched off in irritation:
 - **A stale source is not a cleared alarm.** The tank and circulation controllers publish every 60 s and
   go stale after 150 s, so one Wi-Fi hiccup is two missed publishes. While a source cannot be read its
   alarms are held exactly as they were, rather than being forgotten and re-announced on the next reading.
-- **Only the bay's own sensor speaks for the bay.** When the Tanks sensor stops, the controller acts on the
-  Outside sensor, or holds the heat on with neither. It copes by itself, so that goes on the alert strip — and
-  the outside air is under freezing most winter nights, which would otherwise wake the coach every one of them.
+- **Only the bay's own sensor speaks for the bay.** The outside air is under freezing most winter nights, which
+  would otherwise wake the coach every one of them. The bay is judged only while the tank controller acts on the
+  Tanks sensor. Since 2026-12-16 it acts on the Outside sensor, with Tanks as the fallback, so **the tank bay
+  alarm cannot fire while the Outside sensor is reading**.
 - **A restart does not repeat itself — for twelve hours.** Delivered alarms are kept in
   `/var/lib/rv-monitor/panel-wake.json` (systemd's `StateDirectory`, which a deploy never touches), so a
   deploy or reboot does not re-announce what was already said. Only deliveries from the last 12 hours

@@ -89,8 +89,9 @@ Since the override was added the status also carries `"override"`: `null` while 
 then has no `override` key at all, which reads the same as `null`.
 
 It also carries `"temperatureSource"` — `"tanks"`, `"outside"` or `null` — and `"temperatureReadAt"`, the UTC time of
-the reading in force. When the Tanks sensor has no current reading (none within 140 s at the defaults) the
-controller acts on the **Outside** sensor (`FallbackSensorVRMInstance`, 34) against the same thresholds; with neither
+the reading in force. Since 2026-12-16 the controller acts on the **Outside** sensor (`SensorVRMInstance`, 34). When
+that has no current reading it acts on the **Tanks** sensor (`FallbackSensorVRMInstance`, 33) against the same
+thresholds; before then the two were the other way round. With neither
 current it switches the heaters **on** and holds them on until a reading returns. `currentTemperatureF` keeps its
 old meaning, the last value, so **"not reading" must be decided from `temperatureSource`**, never from it. A status
 from before the fallback has no `temperatureSource` key, and rv-monitor reads that absence as `"tanks"`. See
@@ -129,8 +130,8 @@ actually doing rather than assuming it is on.
 
 **Dashboard notes**
 - `monthlyOn*` is a rolling 30-day window, not a calendar month.
-- `currentTemperatureF` **keeps its last good value when the sensor fails** — which, before the fallback, the relay also acted on indefinitely. rv-monitor drops it whenever `temperatureSource` is null, so the Bay reads "—" rather than a frozen number, and shows an `"outside"` reading marked as the Outside sensor's.
-- A tank sensor that stops is the alert strip's business, not a reason to wake the panel: the controller copes by itself. The panel's freeze alarm judges the bay only on a `"tanks"` reading — the outside air is under freezing most winter nights.
+- `currentTemperatureF` **keeps its last good value when the sensor fails** — which, before the fallback, the relay also acted on indefinitely. rv-monitor drops it whenever `temperatureSource` is null, so the wall panel reads "—" rather than a frozen number, and marks a `"tanks"` reading as the backup sensor's.
+- An Outside sensor that stops is the alert strip's business, not a reason to wake the panel: the controller copes by itself. The panel's freeze alarm judges the bay only on a `"tanks"` reading — the outside air is under freezing most winter nights. So while the controller acts on Outside, as it does by default since 2026-12-16, **that alarm cannot fire**.
 - The override is the only manual on/off. `POST /api/tank-heat/override` `{"mode","minutes"}` sends it, refused while the source is stale or offline.
 - The result goes out at QoS 0 and can be lost. A missing one is **unknown**, not failed: rv-monitor re-subscribes to the status so the broker resends the retained copy, and answers "applied" only if that shows the override it asked for (a changed one, not the one already in force) — otherwise "unknown". A `success: false` is a real refusal and is shown as one.
 - **Stale** if `now - asOf > 150 s`. **Offline** if `availability == offline`.

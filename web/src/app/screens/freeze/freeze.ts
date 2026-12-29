@@ -682,28 +682,29 @@ export class FreezeScreen {
     const now = this.state.now();
     const held = t?.override ?? null;
 
-    // Which sensor the controller is acting on decides whether the tanks are being read — never a missing tempF.
-    const outside = !!t && t.temperatureSource === 'outside';
+    // Which sensor the controller is acting on decides whether there is a reading — never a missing tempF. It acts
+    // on the Outside sensor by design; the Tanks sensor only stands in when that stops.
+    const standIn = t?.temperatureSource === 'tanks';
     const noReading = tankNotReading(t);
 
     return {
-      // Named outright: the sensor name is found by matching temperatures, which on the fallback could land on
-      // the Tanks sensor's last value and call it the stand-in.
-      sensorLabel: outside
-        ? 'Outside sensor, standing in'
+      // Named from the source, not from sensorName: that one is found by matching temperatures, and picks the
+      // wrong sensor whenever two of them read alike.
+      sensorLabel: standIn
+        ? 'Tanks sensor, standing in'
         : noReading
           ? 'No sensor reading'
-          : t?.sensorName ? `${t.sensorName} sensor` : 'Tank sensor',
+          : 'Outside sensor',
       temp: stale ? EMPTY : temp(t?.tempF),
       tempTone: stale ? 'stale' : noReading || (t?.tempF ?? 99) <= (t?.onBelowF ?? 34) ? 'warn' : 'calm',
-      fallback: outside
+      fallback: standIn
         ? {
             tone: stale ? 'stale' : 'warn',
-            title: 'Tank sensor not reading',
+            title: 'Outside sensor not reading',
             body:
-              'The controller is acting on the Outside sensor instead, against the same thresholds'
+              'The controller is acting on the Tanks sensor instead, against the same thresholds'
               + (t?.temperatureReadAt ? `, read ${relative(t.temperatureReadAt, now)}` : '')
-              + '. The bay usually runs warmer than outside, so this errs toward heat.',
+              + '. The bay usually runs warmer than outside, so the heaters come on later than usual.',
           }
         : noReading
           ? {
@@ -731,7 +732,7 @@ export class FreezeScreen {
             tone: stale ? 'stale' : 'warn',
             title: `Held ${held.mode} until ${atTime(held.endsAt)}`,
             body: held.mode === 'off'
-              ? 'The thresholds are suspended until then. If the tanks fall to 33 °F the override ends there '
+              ? `The thresholds are suspended until then. If the ${standIn ? 'Tanks' : 'Outside'} sensor falls to 33 °F the override ends there `
                 + 'and the thresholds take over again.'
               : 'The heaters stay on whatever the thresholds say, and go back to them at that time.',
           }

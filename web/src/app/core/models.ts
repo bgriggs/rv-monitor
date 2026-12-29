@@ -148,7 +148,7 @@ export interface TankHeatEvent {
 }
 
 /** The relay held on or off until `endsAt`, whatever the thresholds say. An "off" one still ends by itself
- *  if the tanks reach the controller's 33 °F freeze floor. */
+ *  if the reading in force falls to the controller's 33 °F freeze floor. */
 export interface TankHeatOverride {
   mode: 'on' | 'off';
   startedAt: string;
@@ -159,9 +159,9 @@ export interface TankHeatState {
   /** The reading the controller is acting on, or null with none — never a stale last value. */
   tempF: number | null;
   /**
-   * "outside" when the Tanks sensor has stopped and the controller is acting on the Outside sensor instead; null
-   * when neither reads and it is holding the heaters on. Whether the tanks are being read is decided from this,
-   * never from `tempF`.
+   * "outside" normally, since the thresholds act on the Outside sensor; "tanks" when that has stopped and the
+   * Tanks sensor is standing in; null when neither reads and the controller is holding the heaters on. Whether
+   * there is a reading is decided from this, never from `tempF`.
    */
   temperatureSource: 'tanks' | 'outside' | null;
   temperatureReadAt: string | null;

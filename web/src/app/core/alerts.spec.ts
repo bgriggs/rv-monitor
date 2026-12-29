@@ -158,7 +158,7 @@ describe('deriveAlerts', () => {
 
   it('warns while the tank heaters are held off, but not while they are held on', () => {
     const tank = (mode: 'on' | 'off') => ({
-      tempF: 38.2, temperatureSource: 'tanks' as const, temperatureReadAt: null, sensorName: 'Tanks', relayOn: false,
+      tempF: 38.2, temperatureSource: 'outside' as const, temperatureReadAt: null, sensorName: 'Outside', relayOn: false,
       relayChangedAt: null, onHours30d: null, onPercent30d: null, onBelowF: 34, offAboveF: 34.5, recentEvents: [],
       override: { mode, startedAt: '2026-09-16T11:00:00Z', endsAt: '2026-09-16T15:00:00Z' },
     });
@@ -197,7 +197,7 @@ describe('deriveAlerts', () => {
           { id: 't/2', name: 'Diesel Heater Compartment', tempF: 70.3, humidity: 43, pressureHpa: null, sensorBatteryV: 2.48, lowBattery: true, reporting: true, lastReadingAt: null },
         ],
         tankHeat: {
-          tempF: 38.2, temperatureSource: 'tanks', temperatureReadAt: null, sensorName: 'Tanks', relayOn: false,
+          tempF: 38.2, temperatureSource: 'outside', temperatureReadAt: null, sensorName: 'Outside', relayOn: false,
           relayChangedAt: null, onHours30d: null, onPercent30d: null, onBelowF: 34, offAboveF: 34.5, recentEvents: [],
           override: { mode: 'off', startedAt: '2026-09-16T11:00:00Z', endsAt: '2026-09-16T15:00:00Z' },
         },
@@ -209,7 +209,7 @@ describe('deriveAlerts', () => {
     expect(alerts.map((a) => a.key)).toEqual(['tank-override', 'sensor-batt-t/2']);
   });
 
-  it('says when the tank sensor has stopped, but only on a live source and never as a wake', () => {
+  it('says when the Outside sensor the tank heaters act on has stopped, but only on a live source and never as a wake', () => {
     const tank = (temperatureSource: 'tanks' | 'outside' | null) => ({
       tempF: temperatureSource ? 24.6 : null, temperatureSource, temperatureReadAt: null, sensorName: null,
       relayOn: true, relayChangedAt: null, onHours30d: null, onPercent30d: null, onBelowF: 34, offAboveF: 34.5,
@@ -219,8 +219,11 @@ describe('deriveAlerts', () => {
     const detail = (source: 'tanks' | 'outside' | null) =>
       deriveAlerts(state({ tankHeat: tank(source) }), allOnline, NOW).map((a) => [a.key, a.label, a.detail, a.tone]);
 
-    expect(detail('tanks')).toEqual([]);
-    expect(detail('outside')).toEqual([['tank-sensor', 'Tank sensor not reading', 'using the Outside temperature', 'warn']]);
+    // Acting on the Outside sensor is how the controller is set up, not a fault.
+    expect(detail('outside')).toEqual([]);
+    expect(detail('tanks')).toEqual([
+      ['tank-sensor', 'Outside sensor not reading', 'tank heaters using the Tanks temperature', 'warn'],
+    ]);
     expect(detail(null)).toEqual([['tank-sensor', 'Tank temperature unknown', 'heaters on', 'warn']]);
     // A stale controller's last word on its sensor may be long out of date; its own stale pill says enough.
     expect(deriveAlerts(state({ tankHeat: tank(null) }), stale, NOW).map((a) => a.key)).toEqual(['source-tank']);
