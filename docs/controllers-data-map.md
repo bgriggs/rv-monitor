@@ -101,7 +101,7 @@ rv-monitor also refuses to believe a `"tanks"` or `"outside"` reading whose `tem
 payload's `asOf` by more than **5 minutes**: the controller republishes every 60 s with a fresh `asOf` even when its
 reading has stuck, so a current status is not proof of a current temperature. Both times come from the Pi's own
 clock, so its missing real-time clock can't skew the comparison. Such a reading is treated exactly like `null` —
-"not reading" on screen, and unknown to the panel's freeze alarm — except that the UI then says what the relay is
+"not reading" on screen — except that the UI then says what the relay is
 actually doing rather than assuming it is on.
 
 **HTTP `/api/status`** returns the same data plus `recentEvents[]`: up to 100 `{timestamp, isOn, temperatureF}` entries, newest first. Poll it every 60 s or on relay change to get the event history. It carries `override` too, but up to a poll late — take the override from the MQTT status only.
@@ -131,7 +131,7 @@ actually doing rather than assuming it is on.
 **Dashboard notes**
 - `monthlyOn*` is a rolling 30-day window, not a calendar month.
 - `currentTemperatureF` **keeps its last good value when the sensor fails** — which, before the fallback, the relay also acted on indefinitely. rv-monitor drops it whenever `temperatureSource` is null, so the wall panel reads "—" rather than a frozen number, and marks a `"tanks"` reading as the backup sensor's.
-- An Outside sensor that stops is the alert strip's business, not a reason to wake the panel: the controller copes by itself. The panel's freeze alarm judges the bay only on a `"tanks"` reading — the outside air is under freezing most winter nights. So while the controller acts on Outside, as it does by default since 2026-12-16, **that alarm cannot fire**.
+- An Outside sensor that stops is the alert strip's business, not a reason to wake the panel: the controller copes by itself. The panel's tank bay alarm doesn't use this status at all: it reads the Tanks sensor straight from the Cerbo, because the reading here is normally the outside air, which is under freezing most winter nights.
 - The override is the only manual on/off. `POST /api/tank-heat/override` `{"mode","minutes"}` sends it, refused while the source is stale or offline.
 - The result goes out at QoS 0 and can be lost. A missing one is **unknown**, not failed: rv-monitor re-subscribes to the status so the broker resends the retained copy, and answers "applied" only if that shows the override it asked for (a changed one, not the one already in force) — otherwise "unknown". A `success: false` is a real refusal and is shown as one.
 - **Stale** if `now - asOf > 150 s`. **Offline** if `availability == offline`.

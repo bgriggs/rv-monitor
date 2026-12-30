@@ -2,7 +2,7 @@ using RvMonitor.Server.Model;
 using RvMonitor.Server.Options;
 using RvMonitor.Server.Panel;
 using RvMonitor.Server.Sources;
-using RvMonitor.Server.Sources.Controllers;
+using RvMonitor.Server.Sources.Victron;
 
 namespace RvMonitor.Tests;
 
@@ -39,7 +39,7 @@ public class PanelAlarmTests
     {
         var state = State(tankBayF: 12) with
         {
-            Sources = Sources(offline: SourceKeys.TankHeat),
+            Sources = Sources(offline: SourceKeys.Victron),
         };
 
         // The sensor said 12 °F an hour ago and has not spoken since. Waking someone over that number is
@@ -47,51 +47,94 @@ public class PanelAlarmTests
         Assert.Empty(PanelAlarms.Standing(state, Options, Nothing));
     }
 
-    [Fact]
-    public void Only_a_reading_from_the_tanks_sensor_can_judge_the_bay()
+    [Theory]
+    [InlineData("outside")]
+    [InlineData("tanks")]
+    [InlineData(null)]
+    public void A_freezing_bay_wakes_the_panel_whichever_sensor_the_controller_acts_on(string? tankSource)
     {
-        Assert.Contains("bay-freezing", PanelAlarms.Knowable(State(tankBayF: 30, tankSource: "tanks")));
-        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(State(tankBayF: 30, tankSource: "outside")));
-        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(State(tankBayF: 30, tankSource: null)));
+        // "outside" is the normal case. The alarm once believed only "tanks", so swapping the controller's
+        // sensors switched it off without anyone noticing.
+        var alarm = Assert.Single(
+            PanelAlarms.Standing(State(tankBayF: 30, tankSource: tankSource), Options, Nothing));
+
+        Assert.Equal("bay-freezing", alarm.Key);
+        Assert.Contains("30", alarm.Spoken);
     }
 
     [Fact]
-    public void A_cold_night_read_from_the_outside_fallback_does_not_wake_the_panel()
+    public void A_freezing_bay_wakes_the_panel_with_the_tank_controller_down()
     {
-        // The Tanks sensor has stopped and the controller is acting on the Outside sensor, which is under
-        // freezing most winter nights. The bay itself is unknown, and the controller is already heating on
-        // the colder reading; waking someone for the weather would get the panel unplugged.
-        var state = State(tankBayF: 18, tankSource: "outside");
-
-        Assert.Empty(PanelAlarms.Standing(state, Options, Nothing));
-    }
-
-    [Fact]
-    public void No_tank_reading_at_all_does_not_wake_the_panel()
-    {
-        // Neither sensor is reading, so the controller holds the heaters on by itself. That is the alert
-        // strip's business, not a reason to turn a screen on at 2 am.
-        Assert.Empty(PanelAlarms.Standing(State(tankBayF: 30, tankSource: null), Options, Nothing));
-    }
-
-    [Fact]
-    public void A_freezing_reading_that_has_stopped_moving_does_not_wake_the_panel()
-    {
-        // A fresh status carrying a Tanks reading from half an hour before: the projection turns that into no
-        // reading, and the bay is then unknown here exactly as it is with no reading at all.
-        var stuck = ControllerJson.Parse<TankHeatStatusDto>(
-            """
-            {"asOf":"2026-09-21T03:10:05Z","currentTemperatureF":28.4,"relayIsOn":false,
-             "relayChangedAt":"2026-09-21T01:00:00Z","monthlyOnHours":4,"monthlyOnPercent":1,"override":null,
-             "temperatureSource":"tanks","temperatureReadAt":"2026-09-21T02:40:00Z"}
-            """);
-        var state = State() with
+        var state = State(tankBayF: 30) with
         {
-            TankHeat = ControllerProjection.TankHeat(stuck, null, [], SnapshotFixture.Values, 33),
+            Sources = Sources(offline: SourceKeys.TankHeat),
+            TankHeat = null,
         };
 
-        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(state));
+        Assert.Equal("bay-freezing", Assert.Single(PanelAlarms.Standing(state, Options, Nothing)).Key);
+    }
+
+    [Fact]
+    public void A_cold_night_outside_does_not_wake_the_panel_while_the_bay_is_warm()
+    {
+        // The controller acts on the Outside sensor, which is under freezing most winter nights. Waking
+        // someone for the weather would get the panel unplugged.
+        var state = State(tankBayF: 45, tankSource: "outside", outsideF: 18);
+
+        Assert.Contains("bay-freezing", PanelAlarms.Knowable(state, Options));
         Assert.Empty(PanelAlarms.Standing(state, Options, Nothing));
+    }
+
+    [Fact]
+    public void A_bay_sensor_that_is_not_reporting_leaves_the_bay_unknown()
+    {
+        var disconnected = State(tankBayF: 30, bayReporting: false);
+        var missing = State() with { Temperatures = [Sensor(34, "Outside", 18)] };
+
+        foreach (var state in new[] { disconnected, missing })
+        {
+            Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(state, Options));
+            Assert.Empty(PanelAlarms.Standing(state, Options, Nothing));
+        }
+    }
+
+    [Fact]
+    public void A_bay_reading_is_believed_while_steady_but_not_once_it_is_old()
+    {
+        // The Cerbo sends only changes, so a few quiet minutes mean a steady bay rather than a dead sensor.
+        var steady = State(tankBayF: 30, bayReadAt: DateTimeOffset.UnixEpoch.AddMinutes(-20));
+        var old = State(tankBayF: 30, bayReadAt: DateTimeOffset.UnixEpoch.AddMinutes(-31));
+
+        Assert.Single(PanelAlarms.Standing(steady, Options, Nothing));
+        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(old, Options));
+        Assert.Empty(PanelAlarms.Standing(old, Options, Nothing));
+    }
+
+    [Fact]
+    public void A_freezing_reading_published_by_the_cerbo_reaches_the_alarm()
+    {
+        // Through the real cache and projection, so a change to how sensors are identified there cannot
+        // disconnect the alarm while every hand-built state above still passes.
+        var cache = new VictronCache(TimeProvider.System);
+        cache.Accept("N/portal/temperature/33/CustomName", """{"value":"Tanks"}""");
+        cache.Accept("N/portal/temperature/33/Connected", """{"value":1}""");
+        cache.Accept("N/portal/temperature/33/Temperature", """{"value":-1}""");
+        var state = State() with
+        {
+            AsOf = TimeProvider.System.GetUtcNow(),
+            Temperatures = VictronProjection.Temperatures(cache.Values),
+        };
+
+        Assert.Equal("bay-freezing", Assert.Single(PanelAlarms.Standing(state, Options, Nothing)).Key);
+    }
+
+    [Fact]
+    public void The_bay_sensor_can_be_renumbered_after_a_re_pair()
+    {
+        var state = State() with { Temperatures = [Sensor(41, "Tanks", 30)] };
+
+        Assert.Empty(PanelAlarms.Standing(state, Options, Nothing));
+        Assert.Single(PanelAlarms.Standing(state, new PanelOptions { BaySensorInstance = 41 }, Nothing));
     }
 
     [Fact]
@@ -141,7 +184,7 @@ public class PanelAlarmTests
         // It is a morning problem — nobody drives at 2 am — and on this RV the sense wire reads about 0 V,
         // so it stands permanently and spoke itself aloud on every restart. It stays on the alert strip.
         Assert.Empty(PanelAlarms.Standing(State(starterAlarm: true), Options, Nothing));
-        Assert.DoesNotContain("starter-battery", PanelAlarms.Knowable(State(starterAlarm: true)));
+        Assert.DoesNotContain("starter-battery", PanelAlarms.Knowable(State(starterAlarm: true), Options));
     }
 
     [Fact]
@@ -150,18 +193,18 @@ public class PanelAlarmTests
         // A one-wire sensor that has lost its bus reports a sentinel like -127 °F. Waking the coach to
         // announce "the tank bay is at -127 degrees" trains everyone to ignore the panel.
         Assert.Empty(PanelAlarms.Standing(State(tankBayF: -127), Options, Nothing));
-        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(State(tankBayF: -127)));
+        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(State(tankBayF: -127), Options));
     }
 
     [Fact]
     public void A_condition_whose_source_is_offline_is_unknown_rather_than_clear()
     {
-        var state = State(tankBayF: 12) with { Sources = Sources(offline: SourceKeys.TankHeat) };
+        var state = State(tankBayF: 12) with { Sources = Sources(offline: SourceKeys.Victron) };
 
         // Not in Knowable is what stops the caller reading the empty result as "the bay warmed up".
         Assert.Empty(PanelAlarms.Standing(state, Options, Nothing));
-        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(state));
-        Assert.Contains("pump-failsafe", PanelAlarms.Knowable(state));
+        Assert.DoesNotContain("bay-freezing", PanelAlarms.Knowable(state, Options));
+        Assert.Contains("pump-failsafe", PanelAlarms.Knowable(state, Options));
     }
 
     [Fact]
@@ -169,9 +212,9 @@ public class PanelAlarmTests
     {
         var state = State(cabinF: null);
 
-        Assert.DoesNotContain("cabin-cold", PanelAlarms.Knowable(state));
+        Assert.DoesNotContain("cabin-cold", PanelAlarms.Knowable(state, Options));
         // The heater source is still online, so everything else about it is judged as usual.
-        Assert.Contains("heater-lockout", PanelAlarms.Knowable(state));
+        Assert.Contains("heater-lockout", PanelAlarms.Knowable(state, Options));
     }
 
     [Fact]
@@ -190,7 +233,10 @@ public class PanelAlarmTests
 
     private static RvState State(
         double? tankBayF = 55,
-        string? tankSource = "tanks",
+        string? tankSource = "outside",
+        double? outsideF = 50,
+        bool bayReporting = true,
+        DateTimeOffset? bayReadAt = null,
         double? waterLineF = 55,
         double? cabinF = 68,
         double minimumF = 45,
@@ -210,10 +256,14 @@ public class PanelAlarmTests
             Generator: new GeneratorState(
                 generatorState, null, false, null, null, null, null, null, false, false, null, null, false, null,
                 CanStart: true, CanStop: false),
-            Temperatures: [],
+            Temperatures:
+            [
+                Sensor(34, "Outside", outsideF),
+                Sensor(33, "Tanks", tankBayF) with { Reporting = bayReporting, LastReadingAt = bayReadAt ?? DateTimeOffset.UnixEpoch },
+            ],
             Circulate: new CirculateState(waterLineF, null, null, null, false, null, null, null, null, null, null, []),
             TankHeat: new TankHeatState(
-                tankSource is null ? null : tankBayF, tankSource, null, null, false, null, null, null, 38, 45, null, []),
+                tankSource switch { "outside" => outsideF, "tanks" => tankBayF, _ => null }, tankSource, null, null, false, null, null, null, 38, 45, null, []),
             FuelPump: new FuelPumpState(60, 60, false, "Idle", false, failsafe, null, null, 150),
             DieselHeater: new DieselHeaterState(
                 AsOf: null,
@@ -240,6 +290,10 @@ public class PanelAlarmTests
                 LastErrorAt: null,
                 Settings: new DieselHeaterSettings(true, minimumF, 2, 3, new WakeTargetSettings("07:30", 68), 120, 30),
                 RecentEvents: []));
+
+    private static TemperatureSensor Sensor(int instance, string name, double? tempF) =>
+        new($"temperature/{instance}", name, tempF, null, null, 2.8, LowBattery: false, Reporting: true,
+            LastReadingAt: DateTimeOffset.UnixEpoch);
 
     private static Dictionary<string, SourceHealth> Sources(string? offline = null) =>
         SourceKeys.All.ToDictionary(

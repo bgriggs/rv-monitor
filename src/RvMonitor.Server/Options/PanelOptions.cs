@@ -33,6 +33,13 @@ public sealed class PanelOptions
     public double FreezingF { get; set; } = 32;
 
     /// <summary>
+    /// The Cerbo temperature instance of the sensor in the tank bay, "Tanks". The bay alarm reads this one
+    /// directly, whichever sensor the tank controller is acting on. The number can change when a tag is
+    /// re-paired, and the bay alarm is silent until this matches it again.
+    /// </summary>
+    public int BaySensorInstance { get; set; } = 33;
+
+    /// <summary>
     /// How far a reading must recover before its alarm re-arms. Without it a sensor sitting on the
     /// threshold would wake the tablet every time it wobbled by a tenth of a degree.
     /// </summary>

@@ -201,9 +201,10 @@ those in the repo and redeploy, since they are the same for any RV:
 "PanelUrl": "http://192.168.10.190/panel",  // what the tablet is told to load
 "Speak": true,                               // say the alarm as well as showing it
 "FreezingF": 32,        // at or below this, a water temperature wakes the panel
+"BaySensorInstance": 33, // the Tanks sensor's number on the Cerbo; update it if the tag is re-paired
 "ClearMarginF": 2,      // how far a reading must recover before its alarm re-arms
 "CabinMarginF": 5,      // how far under its Minimum Temperature the Cabin must fall
-"TimeoutSeconds": 5     // how long one wake may take in total
+"TimeoutSeconds": 8     // how long one wake may take in total
 ```
 
 The dashboard never logs the password: its HTTP client is registered with the factory's request logging
@@ -221,7 +222,7 @@ the dashboard's alert strip instead.
 
 | Condition | Rings |
 |---|---|
-| Tank bay at 32 °F or below, read by the Tanks sensor itself | Freeze protection |
+| Tank bay at 32 °F or below, read directly from the Tanks sensor | Freeze protection |
 | Water line at 32 °F or below | Freeze protection |
 | Cabin 5 °F or more under its Minimum Temperature | Diesel heater |
 | Diesel heater in Fault Lockout | Diesel heater |
@@ -241,12 +242,15 @@ Six rules keep it from being switched off in irritation:
   a sentinel like -127 °F. Anything outside -40 °F to 200 °F is a broken sensor rather than a frozen tank,
   and waking the coach to announce it is how everyone learns to ignore the panel.
 - **A stale source is not a cleared alarm.** The tank and circulation controllers publish every 60 s and
-  go stale after 150 s, so one Wi-Fi hiccup is two missed publishes. While a source cannot be read its
+  go stale after 150 s, so one Wi-Fi hiccup is two missed publishes. The Cerbo, which the
+  tank bay and generator alarms read, goes stale after 30 s. While a source cannot be read its
   alarms are held exactly as they were, rather than being forgotten and re-announced on the next reading.
 - **Only the bay's own sensor speaks for the bay.** The outside air is under freezing most winter nights, which
-  would otherwise wake the coach every one of them. The bay is judged only while the tank controller acts on the
-  Tanks sensor. Since 2026-12-16 it acts on the Outside sensor, with Tanks as the fallback, so **the tank bay
-  alarm cannot fire while the Outside sensor is reading**.
+  would otherwise wake the coach every one of them. The alarm reads the Tanks sensor straight from the Cerbo,
+  whichever sensor the tank controller is acting on, so it also works with that controller down. If the Tanks
+  sensor is disconnected, or its reading is more than 30 minutes old, the bay is unknown and the alarm is held.
+  **If the Tanks tag is re-paired, check `BaySensorInstance`:** with the wrong number the alarm is silent, and
+  nothing on screen says so.
 - **A restart does not repeat itself — for twelve hours.** Delivered alarms are kept in
   `/var/lib/rv-monitor/panel-wake.json` (systemd's `StateDirectory`, which a deploy never touches), so a
   deploy or reboot does not re-announce what was already said. Only deliveries from the last 12 hours

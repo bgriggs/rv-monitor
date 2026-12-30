@@ -127,8 +127,7 @@ public static class ControllerProjection
     /// <summary>
     /// Which sensor the controller is acting on. A controller from before the fallback leaves the key out, and
     /// is reading the Tanks sensor as it always has; an explicit null is a controller with no reading at all.
-    /// A value nobody agreed on is not taken for the Tanks sensor, since that is the one reading the freeze
-    /// alarm believes.
+    /// A value nobody agreed on is read as no reading, rather than guessing which sensor it meant.
     /// </summary>
     private static string? TemperatureSource(TankHeatStatusDto? status)
     {

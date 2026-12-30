@@ -43,11 +43,19 @@ public static class PanelAlarms
     private const double PlausibleHighF = 200;
 
     /// <summary>
+    /// How old the bay sensor's reading may be. The Cerbo is asked to send only changes, so a steady sensor
+    /// is legitimately quiet for minutes at a time; this is well clear of that, and catches a tag that has
+    /// dropped off Bluetooth without the Cerbo marking it disconnected. The age counts from when the value
+    /// arrived here, so a reconnect to the Cerbo starts it again.
+    /// </summary>
+    private static readonly TimeSpan BayReadingGoodFor = TimeSpan.FromMinutes(30);
+
+    /// <summary>
     /// The conditions that can be judged right now: their source is online and the readings they need are
     /// present. Everything else is unknown rather than clear, which is the distinction that stops a source
     /// going briefly stale from being mistaken for an alarm ending.
     /// </summary>
-    public static IReadOnlySet<string> Knowable(RvState state)
+    public static IReadOnlySet<string> Knowable(RvState state, PanelOptions options)
     {
         var keys = new HashSet<string>();
 
@@ -73,12 +81,11 @@ public static class PanelAlarms
             }
         }
 
-        // Only the Tanks sensor speaks for the bay. When it stops, the controller acts on the Outside sensor
-        // instead, or holds the heat on with neither — it copes by itself, so that goes on the alert strip, not
-        // here. Judging the bay by the outside air would wake the coach on every cold night of the winter.
-        if (IsOnline(state, SourceKeys.TankHeat)
-            && state.TankHeat?.TemperatureSource == "tanks"
-            && Plausible(state.TankHeat.TempF))
+        // The bay is judged by its own sensor, read straight from the Cerbo and never through the tank
+        // controller. The controller acts on the Outside sensor, which is under freezing most winter nights and
+        // would wake the coach on every one of them. Reading it directly also means the alarm still works with
+        // the controller down, which is when the bay is most likely to freeze.
+        if (BayTemperature(state, options) is not null)
         {
             keys.Add(BayFreezing);
         }
@@ -104,7 +111,7 @@ public static class PanelAlarms
         PanelOptions options,
         IReadOnlySet<string> alreadyStanding)
     {
-        var knowable = Knowable(state);
+        var knowable = Knowable(state, options);
         var alarms = new List<PanelAlarm>();
 
         if (knowable.Contains(GeneratorError) && state.Generator?.State == "Error")
@@ -149,7 +156,7 @@ public static class PanelAlarms
                 $"The cabin is down to {cabinF:0} degrees, under its minimum of {minimumF:0}."));
         }
 
-        if (knowable.Contains(BayFreezing) && state.TankHeat?.TempF is { } bay
+        if (knowable.Contains(BayFreezing) && BayTemperature(state, options) is { } bay
             && Below(bay, options.FreezingF, options, alreadyStanding, BayFreezing))
         {
             alarms.Add(new PanelAlarm(
@@ -174,6 +181,24 @@ public static class PanelAlarms
 
     private static bool IsOnline(RvState state, string key) =>
         state.Sources.TryGetValue(key, out var health) && health.Status == SourceHealth.Online;
+
+    /// <summary>The tank bay's own reading, or null when it cannot be believed right now.</summary>
+    private static double? BayTemperature(RvState state, PanelOptions options)
+    {
+        if (!IsOnline(state, SourceKeys.Victron))
+        {
+            return null;
+        }
+
+        var id = $"temperature/{options.BaySensorInstance}";
+        var sensor = state.Temperatures.FirstOrDefault(candidate => candidate.Id == id);
+
+        return sensor is { Reporting: true, LastReadingAt: { } readAt }
+               && state.AsOf - readAt <= BayReadingGoodFor
+               && Plausible(sensor.TempF)
+            ? sensor.TempF
+            : null;
+    }
 
     private static bool Plausible(double? value) => value is >= PlausibleLowF and <= PlausibleHighF;
 

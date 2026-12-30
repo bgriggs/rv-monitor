@@ -178,6 +178,10 @@ userControl: { on: boolean; heatLevel: number | null; startedAt: string; endsAt:
 > the normal state and raises nothing. `"tanks"` warns "Outside sensor not reading — tank heaters using the Tanks
 > temperature", and the wall panel marks that reading "backup". `null` is unchanged. The rest of this section is
 > the original agreement, with the sensors the other way round.
+>
+> **Changed 2026-12-29: `bay-freezing` no longer looks at `temperatureSource`.** After the swap it could only fire
+> while the controller was on its fallback. It now reads the Tanks sensor directly from the Cerbo
+> (`Panel:BaySensorInstance`), whichever sensor the controller acts on.
 
 Added after the integration review. When the tank sensor stops reading, the controller used to act on its last
 value forever — and the thresholds do nothing without a reading, so a sensor dying above the on-threshold left
@@ -344,9 +348,9 @@ case the contract left open; none loosens a floor.
 - `setHeater` with `on: false` sends `"heatLevel": null` rather than omitting it.
 - **A tank status with no `temperatureSource` key is read as `"tanks"`**, not as no reading. A controller that
   predates §3 omits the key, and reading that as `null` would put "heaters on, temperature unknown" on every screen
-  *and* take the bay out of the freeze alarm, for as long as rv-monitor ran ahead of the controller. A missing key
-  therefore keeps today's behavior. An explicit `null` still means no reading, and an unrecognized value is also
-  read as `null`, never as Tanks, because Tanks is the one reading the freeze alarm believes.
+  for as long as rv-monitor ran ahead of the controller. A missing key therefore keeps today's behavior. An
+  explicit `null` still means no reading, and an unrecognized value is also read as `null`, rather than guessing
+  which sensor it meant.
 - Controller refusals are shown as sentences: first letter capitalized, a final period, and several errors
   joined as "A. B." — done once in rv-monitor, where a device's words become a command result, rather than in
   each controller.

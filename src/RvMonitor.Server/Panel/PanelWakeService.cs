@@ -108,7 +108,7 @@ public sealed class PanelWakeService(
 
         var standing = PanelAlarms.Standing(state, settings, _ledger.Standing);
 
-        foreach (var alarm in _ledger.DueNow(standing, PanelAlarms.Knowable(state)))
+        foreach (var alarm in _ledger.DueNow(standing, PanelAlarms.Knowable(state, settings)))
         {
             if (_ledger.IsFirstAttempt(alarm))
             {
